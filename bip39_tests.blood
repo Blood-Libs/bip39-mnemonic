@@ -1,0 +1,767 @@
+/// Comprehensive BIP-0039 specification & `bip39 3.0.0` parity test suite (44 tests):
+/// - All 24 official Trezor / BIP-0039 English test vectors (entropy -> phrase -> parse ->
+///   entropy -> 64-byte PBKDF2-HMAC-SHA512 seed with `"TREZOR"` verified byte-for-byte).
+/// - 15-word (160-bit) and 21-word (224-bit) mnemonic + seed vectors.
+/// - Complete 2,048-word English wordlist ordering, round-trip, official SHA-256 checksum,
+///   prefix autocomplete, and rejection tests.
+/// - Error taxonomy & precedence (`BadWordCount`, `UnknownWord`, `InvalidChecksum`,
+///   `BadEntropyBitCount`, `BufferTooSmall`, `InvalidWordIndex`), whitespace & `U+3000`
+///   ideographic space splitting, redacted `Show`, and PBKDF2 salt/key boundary tests.
+namespace bip39_mnemonic
+
+// ---------------------------------------------------------------------------
+// Hex Helpers for Official Vector Verification
+// ---------------------------------------------------------------------------
+
+priv fn hex_nibble(b: u8) -> u8 {
+    if b >= 48u8 && b <= 57u8 { b - 48u8 }
+    else if b >= 97u8 && b <= 102u8 { b - 87u8 }
+    else if b >= 65u8 && b <= 70u8 { b - 55u8 }
+    else { 0u8 }
+}
+
+priv fn from_hex(s: str) -> Vec<u8> {
+    let raw: [u8] = s
+    let n: u64 = raw.len() / 2u64
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let i: u64 = 0u64
+    while i < n {
+        let hi: u8 = hex_nibble(raw[i * 2u64])
+        let lo: u8 = hex_nibble(raw[i * 2u64 + 1u64])
+        out.push((hi << 4u8) | lo)
+        i += 1u64
+    }
+    out
+}
+
+priv fn to_hex(bytes: [u8]) -> str {
+    let hex_chars: [u8] = "0123456789abcdef"
+    let s: str = std.text.with_capacity(bytes.len() * 2u64)
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        let b: u8 = bytes[i]
+        s.push_byte(hex_chars[(b >> 4u8).to_u64()] & 0x7Fu8)
+        s.push_byte(hex_chars[(b & 0x0Fu8).to_u64()] & 0x7Fu8)
+        i += 1u64
+    }
+    s
+}
+
+priv fn assert_trezor_vector(
+    entropy_hex: str,
+    expected_phrase: str,
+    expected_seed_hex: str,
+) fails { Bip39Error } {
+    let ent: Vec<u8> = from_hex(entropy_hex)
+    let m: Mnemonic = from_entropy(ent.view_of())?
+    let phrase: str = m.to_phrase()
+    assert phrase == expected_phrase
+
+    // Parse back from phrase bytes and str
+    let parsed: Mnemonic = parse_str(expected_phrase)?
+    assert parsed == m
+    assert validate_phrase_str(expected_phrase)
+
+    // Verify entropy round-trip (owned + zero-alloc into)
+    let back: Vec<u8> = parsed.to_entropy()
+    assert back.len() == ent.len()
+    let i: u64 = 0u64
+    while i < ent.len() {
+        assert back[i] == ent[i]
+        i += 1u64
+    }
+    let ent_buf: [u8; 32] = [0u8; 32]
+    let wrote: u64 = to_entropy_into(parsed, mut ent_buf)?
+    assert wrote == ent.len()
+    assert to_hex(ent_buf[0u64..wrote]) == entropy_hex
+
+    // Verify format_phrase_into matches exact phrase bytes
+    let pbuf: [u8; 256] = [0u8; 256]
+    let plen: u64 = format_phrase_into(m, mut pbuf)?
+    assert plen == m.phrase_len()
+    let expected_raw: [u8] = expected_phrase
+    assert plen == expected_raw.len()
+    let j: u64 = 0u64
+    while j < plen {
+        assert pbuf[j] == expected_raw[j]
+        j += 1u64
+    }
+
+    // Verify 64-byte PBKDF2-HMAC-SHA512 seed with passphrase "TREZOR"
+    let seed: [u8; 64] = m.to_seed_str("TREZOR")
+    assert to_hex(seed) == expected_seed_hex
+
+    // Verify phrase_to_seed_into produces identical seed
+    let seed2: [u8; 64] = [0u8; 64]
+    let pass_raw: [u8] = "TREZOR"
+    phrase_to_seed_into(expected_raw, pass_raw, mut seed2)?
+    assert to_hex(seed2) == expected_seed_hex
+}
+
+// ---------------------------------------------------------------------------
+// 1. All 24 Official Trezor / BIP-0039 English Test Vectors
+// ---------------------------------------------------------------------------
+
+test "trezor_vector_01_128b_zeros" {
+    assert_trezor_vector(
+        "00000000000000000000000000000000",
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e53495531f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04",
+    )?
+}
+
+test "trezor_vector_02_128b_7f" {
+    assert_trezor_vector(
+        "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+        "legal winner thank year wave sausage worth useful legal winner thank yellow",
+        "2e8905819b8723fe2c1d161860e5ee1830318dbf49a83bd451cfb8440c28bd6fa457fe1296106559a3c80937a1c1069be3a3a5bd381ee6260e8d9739fce1f607",
+    )?
+}
+
+test "trezor_vector_03_128b_80" {
+    assert_trezor_vector(
+        "80808080808080808080808080808080",
+        "letter advice cage absurd amount doctor acoustic avoid letter advice cage above",
+        "d71de856f81a8acc65e6fc851a38d4d7ec216fd0796d0a6827a3ad6ed5511a30fa280f12eb2e47ed2ac03b5c462a0358d18d69fe4f985ec81778c1b370b652a8",
+    )?
+}
+
+test "trezor_vector_04_128b_ff" {
+    assert_trezor_vector(
+        "ffffffffffffffffffffffffffffffff",
+        "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong",
+        "ac27495480225222079d7be181583751e86f571027b0497b5b5d11218e0a8a13332572917f0f8e5a589620c6f15b11c61dee327651a14c34e18231052e48c069",
+    )?
+}
+
+test "trezor_vector_05_192b_zeros" {
+    assert_trezor_vector(
+        "000000000000000000000000000000000000000000000000",
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon agent",
+        "035895f2f481b1b0f01fcf8c289c794660b289981a78f8106447707fdd9666ca06da5a9a565181599b79f53b844d8a71dd9f439c52a3d7b3e8a79c906ac845fa",
+    )?
+}
+
+test "trezor_vector_06_192b_7f" {
+    assert_trezor_vector(
+        "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+        "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal will",
+        "f2b94508732bcbacbcc020faefecfc89feafa6649a5491b8c952cede496c214a0c7b3c392d168748f2d4a612bada0753b52a1c7ac53c1e93abd5c6320b9e95dd",
+    )?
+}
+
+test "trezor_vector_07_192b_80" {
+    assert_trezor_vector(
+        "808080808080808080808080808080808080808080808080",
+        "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter always",
+        "107d7c02a5aa6f38c58083ff74f04c607c2d2c0ecc55501dadd72d025b751bc27fe913ffb796f841c49b1d33b610cf0e91d3aa239027f5e99fe4ce9e5088cd65",
+    )?
+}
+
+test "trezor_vector_08_192b_ff" {
+    assert_trezor_vector(
+        "ffffffffffffffffffffffffffffffffffffffffffffffff",
+        "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo when",
+        "0cd6e5d827bb62eb8fc1e262254223817fd068a74b5b449cc2f667c3f1f985a76379b43348d952e2265b4cd129090758b3e3c2c49103b5051aac2eaeb890a528",
+    )?
+}
+
+test "trezor_vector_09_256b_zeros" {
+    assert_trezor_vector(
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+        "bda85446c68413707090a52022edd26a1c9462295029f2e60cd7c4f2bbd3097170af7a4d73245cafa9c3cca8d561a7c3de6f5d4a10be8ed2a5e608d68f92fcc8",
+    )?
+}
+
+test "trezor_vector_10_256b_7f" {
+    assert_trezor_vector(
+        "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+        "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title",
+        "bc09fca1804f7e69da93c2f2028eb238c227f2e9dda30cd63699232578480a4021b146ad717fbb7e451ce9eb835f43620bf5c514db0f8add49f5d121449d3e87",
+    )?
+}
+
+test "trezor_vector_11_256b_80" {
+    assert_trezor_vector(
+        "8080808080808080808080808080808080808080808080808080808080808080",
+        "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless",
+        "c0c519bd0e91a2ed54357d9d1ebef6f5af218a153624cf4f2da911a0ed8f7a09e2ef61af0aca007096df430022f7a2b6fb91661a9589097069720d015e4e982f",
+    )?
+}
+
+test "trezor_vector_12_256b_ff" {
+    assert_trezor_vector(
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo vote",
+        "dd48c104698c30cfe2b6142103248622fb7bb0ff692eebb00089b32d22484e1613912f0a5b694407be899ffd31ed3992c456cdf60f5d4564b8ba3f05a69890ad",
+    )?
+}
+
+test "trezor_vector_13_128b_random" {
+    assert_trezor_vector(
+        "9e885d952ad362caeb4efe34a8e91bd2",
+        "ozone drill grab fiber curtain grace pudding thank cruise elder eight picnic",
+        "274ddc525802f7c828d8ef7ddbcdc5304e87ac3535913611fbbfa986d0c9e5476c91689f9c8a54fd55bd38606aa6a8595ad213d4c9c9f9aca3fb217069a41028",
+    )?
+}
+
+test "trezor_vector_14_192b_random" {
+    assert_trezor_vector(
+        "6610b25967cdcca9d59875f5cb50b0ea75433311869e930b",
+        "gravity machine north sort system female filter attitude volume fold club stay feature office ecology stable narrow fog",
+        "628c3827a8823298ee685db84f55caa34b5cc195a778e52d45f59bcf75aba68e4d7590e101dc414bc1bbd5737666fbbef35d1f1903953b66624f910feef245ac",
+    )?
+}
+
+test "trezor_vector_15_256b_random" {
+    assert_trezor_vector(
+        "68a79eaca2324873eacc50cb9c6eca8cc68ea5d936f98787c60c7ebc74e6ce7c",
+        "hamster diagram private dutch cause delay private meat slide toddler razor book happy fancy gospel tennis maple dilemma loan word shrug inflict delay length",
+        "64c87cde7e12ecf6704ab95bb1408bef047c22db4cc7491c4271d170a1b213d20b385bc1588d9c7b38f1b39d415665b8a9030c9ec653d75e65f847d8fc1fc440",
+    )?
+}
+
+test "trezor_vector_16_128b_random" {
+    assert_trezor_vector(
+        "c0ba5a8e914111210f2bd131f3d5e08d",
+        "scheme spot photo card baby mountain device kick cradle pact join borrow",
+        "ea725895aaae8d4c1cf682c1bfd2d358d52ed9f0f0591131b559e2724bb234fca05aa9c02c57407e04ee9dc3b454aa63fbff483a8b11de949624b9f1831a9612",
+    )?
+}
+
+test "trezor_vector_17_192b_random" {
+    assert_trezor_vector(
+        "6d9be1ee6ebd27a258115aad99b7317b9c8d28b6d76431c3",
+        "horn tenant knee talent sponsor spell gate clip pulse soap slush warm silver nephew swap uncle crack brave",
+        "fd579828af3da1d32544ce4db5c73d53fc8acc4ddb1e3b251a31179cdb71e853c56d2fcb11aed39898ce6c34b10b5382772db8796e52837b54468aeb312cfc3d",
+    )?
+}
+
+test "trezor_vector_18_256b_random" {
+    assert_trezor_vector(
+        "9f6a2878b2520799a44ef18bc7df394e7061a224d2c33cd015b157d746869863",
+        "panda eyebrow bullet gorilla call smoke muffin taste mesh discover soft ostrich alcohol speed nation flash devote level hobby quick inner drive ghost inside",
+        "72be8e052fc4919d2adf28d5306b5474b0069df35b02303de8c1729c9538dbb6fc2d731d5f832193cd9fb6aeecbc469594a70e3dd50811b5067f3b88b28c3e8d",
+    )?
+}
+
+test "trezor_vector_19_128b_random" {
+    assert_trezor_vector(
+        "23db8160a31d3e0dca3688ed941adbf3",
+        "cat swing flag economy stadium alone churn speed unique patch report train",
+        "deb5f45449e615feff5640f2e49f933ff51895de3b4381832b3139941c57b59205a42480c52175b6efcffaa58a2503887c1e8b363a707256bdd2b587b46541f5",
+    )?
+}
+
+test "trezor_vector_20_192b_random" {
+    assert_trezor_vector(
+        "8197a4a47f0425faeaa69deebc05ca29c0a5b5cc76ceacc0",
+        "light rule cinnamon wrap drastic word pride squirrel upgrade then income fatal apart sustain crack supply proud access",
+        "4cbdff1ca2db800fd61cae72a57475fdc6bab03e441fd63f96dabd1f183ef5b782925f00105f318309a7e9c3ea6967c7801e46c8a58082674c860a37b93eda02",
+    )?
+}
+
+test "trezor_vector_21_256b_random" {
+    assert_trezor_vector(
+        "066dca1a2bb7e8a1db2832148ce9933eea0f3ac9548d793112d9a95c9407efad",
+        "all hour make first leader extend hole alien behind guard gospel lava path output census museum junior mass reopen famous sing advance salt reform",
+        "26e975ec644423f4a4c4f4215ef09b4bd7ef924e85d1d17c4cf3f136c2863cf6df0a475045652c57eb5fb41513ca2a2d67722b77e954b4b3fc11f7590449191d",
+    )?
+}
+
+test "trezor_vector_22_128b_random" {
+    assert_trezor_vector(
+        "f30f8c1da665478f49b001d94c5fc452",
+        "vessel ladder alter error federal sibling chat ability sun glass valve picture",
+        "2aaa9242daafcee6aa9d7269f17d4efe271e1b9a529178d7dc139cd18747090bf9d60295d0ce74309a78852a9caadf0af48aae1c6253839624076224374bc63f",
+    )?
+}
+
+test "trezor_vector_23_192b_random" {
+    assert_trezor_vector(
+        "c10ec20dc3cd9f652c7fac2f1230f7a3c828389a14392f05",
+        "scissors invite lock maple supreme raw rapid void congress muscle digital elegant little brisk hair mango congress clump",
+        "7b4a10be9d98e6cba265566db7f136718e1398c71cb581e1b2f464cac1ceedf4f3e274dc270003c670ad8d02c4558b2f8e39edea2775c9e232c7cb798b069e88",
+    )?
+}
+
+test "trezor_vector_24_256b_random" {
+    assert_trezor_vector(
+        "f585c11aec520db57dd353c69554b21a89b20fb0650966fa0a9d6f74fd989d8f",
+        "void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold",
+        "01f5bced59dec48e362f2c45b5de68b9fd6c92c6634f44d6d40aab69056506f0e35524a518034ddc1192e1dacd32c1ed3eaa3c3b131c88ed8e7e54c49a5d0998",
+    )?
+}
+
+test "bip39_15_word_and_21_word_vectors" {
+    // 160-bit (15 words, 5-bit checksum)
+    assert_trezor_vector(
+        "70639a4e81b151277b345476d169a3743ff3c141",
+        "idea broom neck address bench neck under melody item mercy hand trick you thing airport",
+        "507d3d4a4879cb575105922ca8a2df53eaa2b2e4826f3673a59c0f2f046988094b86631345adfc9217e78c7ff7f7f0ad70fb84eae887b2fddb66f5dcde7cce1d",
+    )?
+    // 224-bit (21 words, 7-bit checksum)
+    assert_trezor_vector(
+        "9447d2cf44349cd88a58f5b4ff6f83b9a2d54c42f033e12b8e4d00cc",
+        "nephew direct record mask endorse hobby city burger reject window thought infant coil plate armed all thrive fragile nation account someone",
+        "29d035562c9e3c4bd2f5ff19500337467f876ffa78d70145c78cc4a8bdd540e13c3917a7e1959d5cd1d5d7aff8a0681b09b99bde141bf65d9aff75875f7c541a",
+    )?
+}
+
+// ---------------------------------------------------------------------------
+// 2. Wordlist Integrity, Strict Ordering, SHA-256 & Autocomplete
+// ---------------------------------------------------------------------------
+
+test "wordlist_official_sha256_matches_bips_english_txt" {
+    let digest: [u8; 32] = wordlist_sha256()
+    assert to_hex(digest) == WORDLIST_ENGLISH_SHA256_HEX
+}
+
+test "wordlist_complete_2048_strictly_sorted_and_roundtrip" {
+    assert word_by_index(0u16) == .Some("abandon")
+    assert word_by_index(1u16) == .Some("ability")
+    assert word_by_index(2046u16) == .Some("zone")
+    assert word_by_index(2047u16) == .Some("zoo")
+    assert word_by_index(2048u16) == .None
+    assert word_by_index(65535u16) == .None
+    assert word_len_by_index(0u16) == 7u64
+    assert word_len_by_index(2047u16) == 3u64
+    assert word_len_by_index(2048u16) == 0u64
+
+    let prev: str = ""
+    let i: u64 = 0u64
+    while i < WORDLIST_LEN {
+        let idx: u16 = i.to_u16()
+        let .Some(w) = word_by_index(idx) else {
+            assert false
+            break
+        }
+        let wlen: u64 = w.len()
+        assert wlen >= MIN_WORD_LEN && wlen <= MAX_WORD_LEN
+        assert wlen == word_len_by_index(idx)
+        // Verify strictly lowercase ASCII a..z
+        let wb: [u8] = w
+        let k: u64 = 0u64
+        while k < wlen {
+            assert wb[k] >= 97u8 && wb[k] <= 122u8
+            k += 1u64
+        }
+        // Verify strict lexicographical order
+        if i > 0u64 {
+            assert std.text.cmp(prev, w) == .Less
+        }
+        // Verify binary search round-trip
+        assert index_of_word(wb) == .Some(idx)
+        assert index_of_word_str(w) == .Some(idx)
+        prev = w
+        i += 1u64
+    }
+}
+
+test "wordlist_lookup_rejects_invalid_candidates" {
+    assert index_of_word_str("") == .None
+    assert index_of_word_str("a") == .None
+    assert index_of_word_str("ab") == .None
+    assert index_of_word_str("abandonment") == .None
+    assert index_of_word_str("Abandon") == .None
+    assert index_of_word_str("ABANDON") == .None
+    assert index_of_word_str("abandOn") == .None
+    assert index_of_word_str("abandon ") == .None
+    assert index_of_word_str(" abandon") == .None
+    assert index_of_word_str("abandox") == .None
+    assert index_of_word_str("aaa") == .None
+    assert index_of_word_str("zzz") == .None
+    assert index_of_word_str("getter") == .None
+    assert index_of_word_str("cagex") == .None
+    assert index_of_word([0x61u8, 0x00u8, 0x62u8]) == .None
+    assert index_of_word([0xC3u8, 0xA9u8, 0x61u8]) == .None
+}
+
+test "wordlist_prefix_autocomplete_and_cursor" {
+    let all: PrefixRange = prefix_range("")
+    assert all.start == 0u16 && all.end == 2048u16
+    assert all.len() == 2048u64 && !all.is_empty()
+    assert words_by_prefix_count_str("") == 2048u64
+
+    let woo: Vec<str> = words_by_prefix_str("woo")
+    assert woo.len() == 2u64
+    assert woo[0u64] == "wood"
+    assert woo[1u64] == "wool"
+
+    assert words_by_prefix_count_str("woof") == 0u64
+    assert words_by_prefix_str("woof").is_empty()
+    assert prefix_range("woof").is_empty()
+    assert prefix_range("Z").is_empty()
+    assert prefix_range("abcdefghi").is_empty()
+
+    // Exact word that is also a prefix of longer words
+    let act: Vec<str> = words_by_prefix_str("act")
+    assert act.len() == 5u64
+    assert act[0u64] == "act"
+    assert act[1u64] == "action"
+    assert act[2u64] == "actor"
+    assert act[3u64] == "actress"
+    assert act[4u64] == "actual"
+
+    // PrefixCursor & words_by_prefix_indices_into
+    let r: PrefixRange = prefix_range("act")
+    assert r.word_at(0u64) == .Some("act")
+    assert r.word_at(4u64) == .Some("actual")
+    assert r.word_at(5u64) == .None
+    let cur: PrefixCursor = r.cursor()
+    assert cur.remaining() == 5u64
+    assert cur.next_word() == .Some("act")
+    assert cur.next_word() == .Some("action")
+    assert cur.remaining() == 3u64
+
+    let idx_buf: [u16; 3] = [0u16; 3]
+    let wrote: u64 = words_by_prefix_indices_into("act", mut idx_buf)
+    assert wrote == 3u64
+    assert word_by_index(idx_buf[0u64]) == .Some("act")
+    assert word_by_index(idx_buf[2u64]) == .Some("actor")
+
+    // All 26 single-letter buckets partition 2048
+    let sum: u64 = 0u64
+    let ch: u8 = 97u8
+    while ch <= 122u8 {
+        let p: [u8; 1] = [ch]
+        sum += words_by_prefix_count(p)
+        ch += 1u8
+    }
+    assert sum == 2048u64
+}
+
+test "wordlist_write_word_by_index_and_errors" {
+    let dst: [u8; 16] = [0u8; 16]
+    let n1: u64 = write_word_by_index(0u16, mut dst, 0u64)?
+    assert n1 == 7u64
+    assert std.text.from_utf8_slice(dst[0u64..7u64])? == "abandon"
+
+    let n2: u64 = write_word_by_index(2047u16, mut dst, 7u64)?
+    assert n2 == 3u64
+    assert std.text.from_utf8_slice(dst[7u64..10u64])? == "zoo"
+
+    assert (try write_word_by_index(2048u16, mut dst, 0u64)) == .Err(.InvalidWordIndex { index: 2048u16 })
+    assert (try write_word_by_index(0u16, mut dst, 12u64)) == .Err(.BufferTooSmall { needed: 19u64, available: 16u64 })
+}
+
+// ---------------------------------------------------------------------------
+// 3. WordCount, Checksum Vectors & Mnemonic Value Semantics
+// ---------------------------------------------------------------------------
+
+test "word_count_metadata_and_conversions" {
+    assert WordCount.Words12.word_count() == 12u8
+    assert WordCount.Words12.entropy_bytes() == 16u64
+    assert WordCount.Words12.entropy_bits() == 128u64
+    assert WordCount.Words12.checksum_bits() == 4u8
+
+    assert WordCount.Words15.word_count() == 15u8
+    assert WordCount.Words15.entropy_bytes() == 20u64
+    assert WordCount.Words15.checksum_bits() == 5u8
+
+    assert WordCount.Words18.word_count() == 18u8
+    assert WordCount.Words18.entropy_bytes() == 24u64
+    assert WordCount.Words18.checksum_bits() == 6u8
+
+    assert WordCount.Words21.word_count() == 21u8
+    assert WordCount.Words21.entropy_bytes() == 28u64
+    assert WordCount.Words21.checksum_bits() == 7u8
+
+    assert WordCount.Words24.word_count() == 24u8
+    assert WordCount.Words24.entropy_bytes() == 32u64
+    assert WordCount.Words24.checksum_bits() == 8u8
+
+    assert WordCount.from_word_count(12u64)? == .Words12
+    assert WordCount.from_word_count(15u64)? == .Words15
+    assert WordCount.from_word_count(18u64)? == .Words18
+    assert WordCount.from_word_count(21u64)? == .Words21
+    assert WordCount.from_word_count(24u64)? == .Words24
+    assert (try WordCount.from_word_count(13u64)) == .Err(.BadWordCount { count: 13u64 })
+
+    assert WordCount.from_entropy_bytes(16u64)? == .Words12
+    assert WordCount.from_entropy_bytes(20u64)? == .Words15
+    assert WordCount.from_entropy_bytes(24u64)? == .Words18
+    assert WordCount.from_entropy_bytes(28u64)? == .Words21
+    assert WordCount.from_entropy_bytes(32u64)? == .Words24
+    assert (try WordCount.from_entropy_bytes(17u64)) == .Err(.BadEntropyBitCount { bits: 136u64 })
+}
+
+test "checksum_matches_sha256_across_all_5_entropy_sizes" {
+    let hexes: [str; 5] = [
+        "ed3b83f0d7913a19667a1cfd7298cd57",
+        "70639a4e81b151277b345476d169a3743ff3c141",
+        "ba2520298b92063a7a0ee1d453ba92513af81d4f86e1d336",
+        "9447d2cf44349cd88a58f5b4ff6f83b9a2d54c42f033e12b8e4d00cc",
+        "38711e550dc6557df8082b2a87f7860ebbe47ea5867a7068f5f0f5b85db68be8",
+    ]
+    let expected_counts: [u8; 5] = [12u8, 15u8, 18u8, 21u8, 24u8]
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let ent: Vec<u8> = from_hex(hexes[i])
+        let m: Mnemonic = from_entropy(ent.view_of())?
+        assert m.word_count() == expected_counts[i]
+        assert m.word_count_enum().word_count() == expected_counts[i]
+        let digest: [u8; 32] = std.crypto.sha256(ent.view_of())
+        let expected_cs: u8 = digest[0u64] >> (8u64 - (m.word_count().to_u64() / 3u64)).to_u8()
+        assert m.checksum() == expected_cs
+        i += 1u64
+    }
+}
+
+test "from_word_indices_and_accessors" {
+    let m: Mnemonic = from_entropy([0u8; 16])?
+    let indices: [u16; 12] = [0u16; 12]
+    let i: u64 = 0u64
+    while i < 12u64 {
+        let .Some(idx) = m.word_index(i) else {
+            assert false
+            break
+        }
+        indices[i] = idx
+        i += 1u64
+    }
+    assert m.word_index(12u64) == .None
+    assert m.word_at(0u64) == .Some("abandon")
+    assert m.word_at(11u64) == .Some("about")
+    assert m.word_at(12u64) == .None
+
+    let m2: Mnemonic = from_word_indices(indices)?
+    assert m2 == m
+
+    // Invalid checksum via flipped last index
+    let bad_cs: [u16; 12] = indices
+    bad_cs[11u64] = bad_cs[11u64] ^ 1u16
+    assert (try from_word_indices(bad_cs)) == .Err(.InvalidChecksum)
+
+    // Out-of-range word index
+    let bad_idx: [u16; 12] = indices
+    bad_idx[0u64] = 2048u16
+    assert (try from_word_indices(bad_idx)) == .Err(.InvalidWordIndex { index: 2048u16 })
+
+    // Invalid word count
+    let short: [u16; 11] = [0u16; 11]
+    assert (try from_word_indices(short)) == .Err(.BadWordCount { count: 11u64 })
+}
+
+test "show_is_redacted_and_never_leaks_words" {
+    let m: Mnemonic = from_entropy([0u8; 16])?
+    let s: str = std.text.show(m)
+    assert s == "Mnemonic(English, 12 words)"
+    assert !s.contains("abandon")
+    assert !s.contains("about")
+
+    let m24: Mnemonic = from_entropy([0xFFu8; 32])?
+    let s24: str = std.text.show(m24)
+    assert s24 == "Mnemonic(English, 24 words)"
+    assert !s24.contains("zoo")
+    assert !s24.contains("vote")
+}
+
+// ---------------------------------------------------------------------------
+// 4. Error Cases, Precedence & Whitespace / Ideographic Space Parsing
+// ---------------------------------------------------------------------------
+
+test "parse_errors_match_bip39_3_0_0_exactly" {
+    // Unknown word at position 0
+    assert (try parse_str("getter advice cage absurd amount doctor acoustic avoid letter advice cage above"))
+        == .Err(.UnknownWord { index: 0u64 })
+
+    // Unknown word at position 2
+    assert (try parse_str("letter advice cagex absurd amount doctor acoustic avoid letter advice cage above"))
+        == .Err(.UnknownWord { index: 2u64 })
+
+    // Unknown word at last position (11)
+    assert (try parse_str("letter advice cage absurd amount doctor acoustic avoid letter advice cage abovex"))
+        == .Err(.UnknownWord { index: 11u64 })
+
+    // Invalid checksum (valid English words, wrong checksum)
+    assert (try parse_str("primary advice cage absurd amount doctor acoustic avoid letter advice cage above"))
+        == .Err(.InvalidChecksum)
+    assert !validate_phrase_str("primary advice cage absurd amount doctor acoustic avoid letter advice cage above")
+}
+
+test "parse_word_count_errors_and_precedence" {
+    assert (try parse_str("")) == .Err(.BadWordCount { count: 0u64 })
+    assert (try parse_str("   \t\n\r  ")) == .Err(.BadWordCount { count: 0u64 })
+    assert (try parse_str("abandon")) == .Err(.BadWordCount { count: 1u64 })
+
+    // 11 words
+    assert (try parse_str("advice cage absurd amount doctor acoustic avoid letter advice cage above"))
+        == .Err(.BadWordCount { count: 11u64 })
+
+    // 13 words
+    assert (try parse_str("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about abandon"))
+        == .Err(.BadWordCount { count: 13u64 })
+
+    // 25 words
+    assert (try parse_str("zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo vote zoo"))
+        == .Err(.BadWordCount { count: 25u64 })
+
+    // Precedence: 11 words containing an unknown word MUST fail BadWordCount(11), not UnknownWord(0)
+    assert (try parse_str("notaword cage absurd amount doctor acoustic avoid letter advice cage above"))
+        == .Err(.BadWordCount { count: 11u64 })
+
+    // Precedence: 25 words containing unknown word at index 0 MUST fail BadWordCount(25)
+    assert (try parse_str("notaword zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo vote zoo"))
+        == .Err(.BadWordCount { count: 25u64 })
+}
+
+test "parse_without_checksum_check_behavior" {
+    let bad_cs: str = "primary advice cage absurd amount doctor acoustic avoid letter advice cage above"
+    assert (try parse_str(bad_cs)) == .Err(.InvalidChecksum)
+    let raw: [u8] = bad_cs
+    let m: Mnemonic = parse_without_checksum_check(raw)?
+    assert m.word_count() == 12u8
+    assert m.word_at(0u64) == .Some("primary")
+
+    // Still rejects unknown word and bad word count
+    let unk: [u8] = "getter advice cage absurd amount doctor acoustic avoid letter advice cage above"
+    assert (try parse_without_checksum_check(unk)) == .Err(.UnknownWord { index: 0u64 })
+    let short: [u8] = "abandon about"
+    assert (try parse_without_checksum_check(short)) == .Err(.BadWordCount { count: 2u64 })
+}
+
+test "from_entropy_invalid_lengths" {
+    assert (try from_entropy([])) == .Err(.BadEntropyBitCount { bits: 0u64 })
+    assert (try from_entropy([0u8; 4])) == .Err(.BadEntropyBitCount { bits: 32u64 })
+    assert (try from_entropy([0u8; 12])) == .Err(.BadEntropyBitCount { bits: 96u64 })
+    assert (try from_entropy([0u8; 15])) == .Err(.BadEntropyBitCount { bits: 120u64 })
+    assert (try from_entropy([0u8; 17])) == .Err(.BadEntropyBitCount { bits: 136u64 })
+    assert (try from_entropy([0u8; 19])) == .Err(.BadEntropyBitCount { bits: 152u64 })
+    assert (try from_entropy([0u8; 23])) == .Err(.BadEntropyBitCount { bits: 184u64 })
+    assert (try from_entropy([0u8; 31])) == .Err(.BadEntropyBitCount { bits: 248u64 })
+    assert (try from_entropy([0u8; 33])) == .Err(.BadEntropyBitCount { bits: 264u64 })
+    assert (try from_entropy([0u8; 36])) == .Err(.BadEntropyBitCount { bits: 288u64 })
+}
+
+test "parse_handles_ascii_whitespace_and_ideographic_space_u3000" {
+    let canonical: Mnemonic = from_entropy([0u8; 16])?
+
+    // Leading/trailing spaces, multiple spaces, tabs, CR, LF, VT, FF
+    let messy: str = "  \t\nabandon   abandon\tabandon\rabandon\nabandon  abandon\x0Babandon\x0Cabandon   abandon\t\tabandon  abandon   about \r\n "
+    let m1: Mnemonic = parse_str(messy)?
+    assert m1 == canonical
+    assert m1.to_phrase() == "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+
+    // UTF-8 ideographic space U+3000 (0xE3 0x80 0x80) between words & around edges
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    let ideo: [u8; 3] = [0xE3u8, 0x80u8, 0x80u8]
+    b.push_bytes(ideo)
+    let i: u64 = 0u64
+    while i < 11u64 {
+        b.push_str("abandon")
+        b.push_bytes(ideo)
+        i += 1u64
+    }
+    b.push_str("about")
+    b.push_bytes(ideo)
+
+    let m2: Mnemonic = parse(b.view_of())?
+    assert m2 == canonical
+    assert validate_phrase(b.view_of())
+
+    // phrase_to_seed_into over U+3000 separated phrase matches canonical seed byte-for-byte
+    let seed_ideo: [u8; 64] = phrase_to_seed(b.view_of(), "TREZOR")?
+    let seed_canon: [u8; 64] = canonical.to_seed_str("TREZOR")
+    assert to_hex(seed_ideo) == to_hex(seed_canon)
+
+    // Partial UTF-8 sequence starting with 0xE3 is NOT whitespace and yields UnknownWord
+    let bad: std.bytes.Bytes = std.bytes.Bytes.new()
+    bad.push_str("abandon")
+    bad.push_byte(0xE3u8)
+    bad.push_byte(0x80u8)
+    bad.push_byte(0x81u8)
+    bad.push_str(" abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about")
+    assert (try parse(bad.view_of())) == .Err(.UnknownWord { index: 0u64 })
+}
+
+test "buffer_too_small_errors" {
+    let m: Mnemonic = from_entropy([0u8; 16])?
+    let small_ent: [u8; 15] = [0u8; 15]
+    assert (try to_entropy_into(m, mut small_ent)) == .Err(.BufferTooSmall { needed: 16u64, available: 15u64 })
+
+    let small_phrase: [u8; 20] = [0u8; 20]
+    assert (try format_phrase_into(m, mut small_phrase))
+        == .Err(.BufferTooSmall { needed: m.phrase_len(), available: 20u64 })
+
+    let small_seed: [u8; 63] = [0u8; 63]
+    assert (try to_seed_into(m, "TREZOR", mut small_seed))
+        == .Err(.BufferTooSmall { needed: 64u64, available: 63u64 })
+    assert (try raw_phrase_to_seed_into("abandon", "", mut small_seed))
+        == .Err(.BufferTooSmall { needed: 64u64, available: 63u64 })
+}
+
+// ---------------------------------------------------------------------------
+// 5. PBKDF2-HMAC-SHA512 Boundary & Passphrase Tests
+// ---------------------------------------------------------------------------
+
+test "seed_empty_passphrase_12w_and_24w" {
+    let m12: Mnemonic = parse_str(
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+    )?
+    assert to_hex(m12.to_seed_str(""))
+        == "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4"
+
+    // 24-word phrase (152 bytes > 128-byte SHA-512 HMAC block size) with empty passphrase
+    let m24: Mnemonic = parse_str(
+        "void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold"
+    )?
+    assert m24.phrase_len() == 152u64
+    assert to_hex(m24.to_seed_str(""))
+        == "b873212f885ccffbf4692afcb84bc2e55886de2dfa07d90f5c3c239abc31c0a6ce047e30fd8bf6a281e71389aa82d73df74c7bbfb3b06b4639a5cee775cccd3c"
+}
+
+test "seed_long_and_padding_boundary_passphrases" {
+    let m12: Mnemonic = parse_str(
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+    )?
+
+    // 104-byte passphrase: "mnemonic"(8) + 104 + ctr(4) = 116 bytes (> 112 -> 2-block final pad!)
+    let pass104: [u8; 104] = [0x78u8; 104]
+    let s104: [u8; 64] = m12.to_seed(pass104)
+    assert to_hex(s104)
+        == "06a472f35189db0b4d1300a2d7f3500a0f88bb82265f3c5eefa0d8582590e1b17fb830f1cf40d994201711ffd76d4e2e164c6412d4f5259a56ea36747fd6ff03"
+
+    // 140-byte passphrase: "mnemonic"(8) + 140 + ctr(4) = 152 bytes (> 128 -> multi-block salt!)
+    let pass140: [u8; 140] = [0x70u8; 140]
+    let s140: [u8; 64] = m12.to_seed(pass140)
+    assert to_hex(s140)
+        == "de3fef857bbdc2fddfbed427df4356dc526123b932c1ef63d55f0529130326067ca4b1f6fd948311b207d3178a04862b08a604801ef6513590a1fac9def9464c"
+}
+
+test "seed_utf8_passphrase_and_raw_phrase_boundaries" {
+    let m12: Mnemonic = parse_str(
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+    )?
+    assert to_hex(m12.to_seed_str("café-🚀-秘密"))
+        == "8fd2a4eab782c513dc39ab259ee1208feccf87dd1379aca1deab7ed78839e2b3e143d00985c609c11af2a5b3b308abf1cb1fc2005715d1e628600ae5219f3249"
+
+    // Raw empty password + empty passphrase
+    let out_empty: [u8; 64] = [0u8; 64]
+    raw_phrase_to_seed_into([], [], mut out_empty)?
+    assert to_hex(out_empty)
+        == "4ed8d4b17698ddeaa1f1559f152f87b5d472f725ca86d341bd0276f1b61197e21dd5a391f9f5ed7340ff4d4513aab9cce44f9497a5e7ed85fd818876b6eb402e"
+
+    // Raw 260-byte password (> 2 SHA-512 blocks)
+    let long_pw: [u8; 260] = [0x61u8; 260]
+    let out_long: [u8; 64] = [0u8; 64]
+    raw_phrase_to_seed_into(long_pw, "salt", mut out_long)?
+    assert to_hex(out_long)
+        == "caa2e4c4e23a31e4fec253c04c8cf51ffe834ea717aae0ebcb63f4215f354bb533f8ecb497298408076d485cb1bc1d507b07ad1e8342d87ab7ba14eeed689788"
+}
+
+test "mnemonic_eq_hash_map_key_and_copy" {
+    let m1: Mnemonic = from_entropy([0x11u8; 16])?
+    let m2: Mnemonic = parse_str(m1.to_phrase())?
+    let m3: Mnemonic = from_entropy([0x22u8; 16])?
+    assert m1 == m2
+    assert m1 != m3
+
+    let map: Map<Mnemonic, u64> = Map.new()
+    map.insert(m1, 100u64)
+    map.insert(m3, 200u64)
+    assert map.len() == 2u64
+    assert map.get(m2)? == 100u64
+    assert map.get(m3)? == 200u64
+}

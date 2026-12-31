@@ -1,0 +1,423 @@
+/// Zero-allocation `@budget(max_heap_allocs: 0)` proofs across every hot BIP-0039 path
+/// (`index_of_word`, `word_by_index`, `prefix_range`, `from_entropy`, `parse`, `validate_phrase`,
+/// `to_entropy_into`, `format_phrase_into`, `to_seed_into`, `phrase_to_seed_into`), plus
+/// `std.Tape` property tests and zero-trap fuzzing (13 tests).
+namespace bip39_mnemonic
+
+// ---------------------------------------------------------------------------
+// 1. `@budget(max_heap_allocs: 0)` Zero-Allocation Proofs (6 Tests)
+// ---------------------------------------------------------------------------
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_wordlist_ops() -> u64 fails { Bip39Error } {
+    let acc: u64 = 0u64
+    // Binary search lookups
+    if index_of_word("abandon") is .Some(i0) { acc += i0.to_u64() + 1u64 }
+    if index_of_word("legal") is .Some(i1) { acc += i1.to_u64() }
+    if index_of_word("zoo") is .Some(i2) { acc += i2.to_u64() }
+    if index_of_word("notaword") is .None { acc += 7u64 }
+    if index_of_word("ab") is .None { acc += 3u64 }
+    if index_of_word("toolongword") is .None { acc += 5u64 }
+
+    // Inline SSO str retrieval (3..8 bytes -> 0 heap allocs!)
+    if word_by_index(0u16) is .Some(w0) { acc += w0.len() }
+    if word_by_index(2047u16) is .Some(w1) { acc += w1.len() }
+
+    // Prefix range + count + cursor + indices_into
+    let r: PrefixRange = prefix_range("act")
+    acc += r.len()
+    acc += words_by_prefix_count("woo")
+    let cur: PrefixCursor = r.cursor()
+    while true {
+        let .Some(w) = cur.next_word() else { break }
+        acc += w.len()
+    }
+    let idx_buf: [u16; 8] = [0u16; 8]
+    acc += words_by_prefix_indices_into("act", mut idx_buf)
+
+    // Direct byte write
+    let out: [u8; 16] = [0u8; 16]
+    let wrote: u64 = write_word_by_index(1234u16, mut out, 0u64)?
+    acc + wrote
+}
+
+test "budget_zero_alloc_wordlist_lookup_and_prefix" {
+    assert zero_alloc_wordlist_ops()? > 2000u64
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_entropy_to_mnemonic_all_5_sizes() -> u64 fails { Bip39Error } {
+    let e16: [u8; 16] = [0x11u8; 16]
+    let e20: [u8; 20] = [0x22u8; 20]
+    let e24: [u8; 24] = [0x33u8; 24]
+    let e28: [u8; 28] = [0x44u8; 28]
+    let e32: [u8; 32] = [0x55u8; 32]
+
+    let m12: Mnemonic = from_entropy(e16)?
+    let m15: Mnemonic = from_entropy(e20)?
+    let m18: Mnemonic = from_entropy(e24)?
+    let m21: Mnemonic = from_entropy(e28)?
+    let m24: Mnemonic = from_entropy(e32)?
+
+    let sum: u64 = m12.word_count().to_u64() + m15.word_count().to_u64()
+        + m18.word_count().to_u64() + m21.word_count().to_u64() + m24.word_count().to_u64()
+    sum + m12.checksum().to_u64() + m24.checksum().to_u64()
+}
+
+test "budget_zero_alloc_from_entropy_all_5_sizes" {
+    assert zero_alloc_entropy_to_mnemonic_all_5_sizes()? >= 90u64
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_parse_validate_format_roundtrip(entropy: [u8]) -> u64 fails { Bip39Error } {
+    let m: Mnemonic = from_entropy(entropy)?
+    let phrase_buf: [u8; 256] = [0u8; 256]
+    let plen: u64 = format_phrase_into(m, mut phrase_buf)?
+    let phrase: [u8] = phrase_buf[0u64..plen]
+
+    if !validate_phrase(phrase) {
+        fail .InvalidChecksum
+    }
+    let parsed: Mnemonic = parse(phrase)?
+    let back: [u8; 32] = [0u8; 32]
+    let elen: u64 = to_entropy_into(parsed, mut back)?
+    if elen != entropy.len() {
+        fail .BadEntropyBitCount { bits: elen * 8u64 }
+    }
+    let i: u64 = 0u64
+    let checksum_acc: u64 = 0u64
+    while i < elen {
+        if back[i] != entropy[i] {
+            fail .InvalidChecksum
+        }
+        checksum_acc += back[i].to_u64()
+        i += 1u64
+    }
+    checksum_acc + plen + parsed.checksum().to_u64()
+}
+
+test "budget_zero_alloc_parse_validate_format_and_to_entropy_into" {
+    let e16: [u8; 16] = [
+        0x9eu8, 0x88u8, 0x5du8, 0x95u8, 0x2au8, 0xd3u8, 0x62u8, 0xcau8,
+        0xebu8, 0x4eu8, 0xfeu8, 0x34u8, 0xa8u8, 0xe9u8, 0x1bu8, 0xd2u8,
+    ]
+    let e32: [u8; 32] = [
+        0xf5u8, 0x85u8, 0xc1u8, 0x1au8, 0xecu8, 0x52u8, 0x0du8, 0xb5u8,
+        0x7du8, 0xd3u8, 0x53u8, 0xc6u8, 0x95u8, 0x54u8, 0xb2u8, 0x1au8,
+        0x89u8, 0xb2u8, 0x0fu8, 0xb0u8, 0x65u8, 0x09u8, 0x66u8, 0xfau8,
+        0x0au8, 0x9du8, 0x6fu8, 0x74u8, 0xfdu8, 0x98u8, 0x9du8, 0x8fu8,
+    ]
+    assert zero_alloc_parse_validate_format_roundtrip(e16)? > 0u64
+    assert zero_alloc_parse_validate_format_roundtrip(e32)? > 0u64
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_parse_error_and_whitespace_paths() -> u64 {
+    let ok_count: u64 = 0u64
+    let bad_cs: [u8] = "primary advice cage absurd amount doctor acoustic avoid letter advice cage above"
+    if !validate_phrase(bad_cs) { ok_count += 1u64 }
+    let unk: [u8] = "getter advice cage absurd amount doctor acoustic avoid letter advice cage above"
+    if !validate_phrase(unk) { ok_count += 1u64 }
+    let short: [u8] = "abandon about"
+    if !validate_phrase(short) { ok_count += 1u64 }
+
+    let tabs: [u8] = "  abandon\tabandon\nabandon abandon abandon abandon abandon abandon abandon abandon abandon about  "
+    if validate_phrase(tabs) { ok_count += 1u64 }
+    ok_count
+}
+
+test "budget_zero_alloc_error_and_whitespace_paths" {
+    assert zero_alloc_parse_error_and_whitespace_paths() == 4u64
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_seed_derivation_12w(
+    phrase: [u8],
+    passphrase: [u8],
+    mut out: [u8],
+) fails { Bip39Error } {
+    phrase_to_seed_into(phrase, passphrase, mut out)?
+}
+
+test "budget_zero_alloc_to_seed_into_12w_2048_rounds" {
+    let phrase: [u8] = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+    let pass: [u8] = "TREZOR"
+    let seed: [u8; 64] = [0u8; 64]
+    zero_alloc_seed_derivation_12w(phrase, pass, mut seed)?
+    assert seed[0u64] == 0xc5u8
+    assert seed[1u64] == 0x52u8
+    assert seed[63u64] == 0x04u8
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_seed_derivation_24w_long_pass(
+    entropy: [u8],
+    passphrase: [u8],
+    mut out: [u8],
+) fails { Bip39Error } {
+    let m: Mnemonic = from_entropy(entropy)?
+    to_seed_into(m, passphrase, mut out)?
+}
+
+test "budget_zero_alloc_to_seed_into_24w_over_128b_key_and_long_salt" {
+    // 24-word mnemonic (> 128B HMAC key, forces SHA-512 key hashing) + 140B passphrase (multi-block salt)
+    let ent: [u8; 32] = [0xFFu8; 32]
+    let long_pass: [u8; 140] = [0x70u8; 140]
+    let seed: [u8; 64] = [0u8; 64]
+    zero_alloc_seed_derivation_24w_long_pass(ent, long_pass, mut seed)?
+    // Verify deterministic repeatability
+    let seed2: [u8; 64] = [0u8; 64]
+    zero_alloc_seed_derivation_24w_long_pass(ent, long_pass, mut seed2)?
+    let i: u64 = 0u64
+    while i < 64u64 {
+        assert seed[i] == seed2[i]
+        i += 1u64
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Property Tests (`std.Tape`) (4 Tests)
+// ---------------------------------------------------------------------------
+
+test "prop_entropy_mnemonic_roundtrip_all_5_sizes" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let size_idx: u64 = t.pick(5u64)
+    let ent_len: u64 = 16u64 + size_idx * 4u64
+    let ent: [u8; 32] = [0u8; 32]
+    let i: u64 = 0u64
+    while i < ent_len {
+        ent[i] = t.pick(256u64).to_u8()
+        i += 1u64
+    }
+
+    let m: Mnemonic = from_entropy(ent[0u64..ent_len])?
+    let expected_words: u8 = ((ent_len / 4u64) * 3u64).to_u8()
+    assert m.word_count() == expected_words
+    assert m.entropy_len() == ent_len
+
+    // Checksum matches independent SHA-256 computation
+    let digest: [u8; 32] = std.crypto.sha256(ent[0u64..ent_len])
+    let cs_bits: u64 = ent_len / 4u64
+    assert m.checksum() == (digest[0u64] >> (8u64 - cs_bits).to_u8())
+
+    // Format -> parse -> to_entropy_into round-trip
+    let pbuf: [u8; 256] = [0u8; 256]
+    let plen: u64 = format_phrase_into(m, mut pbuf)?
+    assert validate_phrase(pbuf[0u64..plen])
+    let parsed: Mnemonic = parse(pbuf[0u64..plen])?
+    assert parsed == m
+
+    let back: [u8; 32] = [0u8; 32]
+    let blen: u64 = to_entropy_into(parsed, mut back)?
+    assert blen == ent_len
+    let k: u64 = 0u64
+    while k < ent_len {
+        assert back[k] == ent[k]
+        k += 1u64
+    }
+}
+
+test "prop_flipping_checksum_bit_always_rejected" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let size_idx: u64 = t.pick(5u64)
+    let ent_len: u64 = 16u64 + size_idx * 4u64
+    let ent: [u8; 32] = [0u8; 32]
+    let i: u64 = 0u64
+    while i < ent_len {
+        ent[i] = t.pick(256u64).to_u8()
+        i += 1u64
+    }
+
+    let m: Mnemonic = from_entropy(ent[0u64..ent_len])?
+    let count: u64 = m.word_count().to_u64()
+    let indices: [u16; 24] = [0u16; 24]
+    let wi: u64 = 0u64
+    while wi < count {
+        let .Some(idx) = m.word_index(wi) else {
+            assert false
+            break
+        }
+        indices[wi] = idx
+        wi += 1u64
+    }
+    // Flip LSB of final word -> strictly flips a checksum bit without changing entropy!
+    indices[count - 1u64] = indices[count - 1u64] ^ 1u16
+
+    // Must fail InvalidChecksum both via from_word_indices and via formatted phrase parse
+    assert (try from_word_indices(indices[0u64..count])) == .Err(.InvalidChecksum)
+
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    let j: u64 = 0u64
+    while j < count {
+        if j > 0u64 { b.push_byte(0x20u8) }
+        let .Some(w) = word_by_index(indices[j]) else {
+            assert false
+            break
+        }
+        let wb: [u8] = w
+        b.push_bytes(wb)
+        j += 1u64
+    }
+    assert (try parse(b.view_of())) == .Err(.InvalidChecksum)
+    assert !validate_phrase(b.view_of())
+}
+
+test "prop_prefix_range_matches_linear_scan" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let plen: u64 = t.pick(6u64)
+    let pbuf: [u8; 6] = [0u8; 6]
+    let i: u64 = 0u64
+    while i < plen {
+        // Draw mostly lowercase a..z plus occasional non-letter
+        let v: u64 = t.pick(28u64)
+        pbuf[i] = if v < 26u64 { (97u64 + v).to_u8() } else if v == 26u64 { 65u8 } else { 48u8 }
+        i += 1u64
+    }
+    let prefix: [u8] = pbuf[0u64..plen]
+    let range: PrefixRange = prefix_range(prefix)
+
+    // Compare against exhaustive linear scan of all 2,048 words
+    let linear_count: u64 = 0u64
+    let first_found: u16 = 0u16
+    let idx: u64 = 0u64
+    while idx < WORDLIST_LEN {
+        let .Some(w) = word_by_index(idx.to_u16()) else {
+            assert false
+            break
+        }
+        let wb: [u8] = w
+        let matches: bool = if wb.len() < plen {
+            false
+        } else {
+            let ok: bool = true
+            let k: u64 = 0u64
+            while k < plen {
+                if wb[k] != prefix[k] {
+                    ok = false
+                    break
+                }
+                k += 1u64
+            }
+            ok
+        }
+        if matches {
+            if linear_count == 0u64 { first_found = idx.to_u16() }
+            linear_count += 1u64
+        }
+        idx += 1u64
+    }
+    assert range.len() == linear_count
+    if linear_count > 0u64 {
+        assert range.start == first_found
+        assert range.end == first_found + linear_count.to_u16()
+    }
+}
+
+test "prop_arbitrary_whitespace_preserves_canonical_parse" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let ent: [u8; 16] = [0u8; 16]
+    let i: u64 = 0u64
+    while i < 16u64 {
+        ent[i] = t.pick(256u64).to_u8()
+        i += 1u64
+    }
+    let m: Mnemonic = from_entropy(ent)?
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    let wi: u64 = 0u64
+    while wi < 12u64 {
+        let sep_reps: u64 = if wi == 0u64 { t.pick(3u64) } else { 1u64 + t.pick(3u64) }
+        let s: u64 = 0u64
+        while s < sep_reps {
+            let kind: u64 = t.pick(5u64)
+            if kind == 0u64 { b.push_byte(0x20u8) }
+            else if kind == 1u64 { b.push_byte(0x09u8) }
+            else if kind == 2u64 { b.push_byte(0x0Au8) }
+            else if kind == 3u64 { b.push_byte(0x0Du8) }
+            else {
+                b.push_byte(0xE3u8)
+                b.push_byte(0x80u8)
+                b.push_byte(0x80u8)
+            }
+            s += 1u64
+        }
+        let .Some(w) = m.word_at(wi) else {
+            assert false
+            break
+        }
+        let wb: [u8] = w
+        b.push_bytes(wb)
+        wi += 1u64
+    }
+    let parsed: Mnemonic = parse(b.view_of())?
+    assert parsed == m
+}
+
+// ---------------------------------------------------------------------------
+// 3. Zero-Trap Fuzz Tests (`std.Tape`) (3 Tests)
+// ---------------------------------------------------------------------------
+
+test "fuzz_parse_and_validate_never_trap_on_arbitrary_bytes" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let n: u64 = t.pick(240u64)
+    let buf: Vec<u8> = Vec.with_capacity(n)
+    let i: u64 = 0u64
+    while i < n {
+        buf.push(t.pick(256u64).to_u8())
+        i += 1u64
+    }
+    let v: bool = validate_phrase(buf.view_of())
+    let res: Result<Mnemonic, Bip39Error> = try parse(buf.view_of())
+    match res {
+        .Ok(m) => {
+            assert v
+            assert m.word_count() >= 12u8 && m.word_count() <= 24u8
+        },
+        .Err(_) => {
+            assert !v
+        },
+    }
+}
+
+test "fuzz_wordlist_lookup_and_prefix_never_trap" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let n: u64 = t.pick(20u64)
+    let buf: Vec<u8> = Vec.with_capacity(n)
+    let i: u64 = 0u64
+    while i < n {
+        buf.push(t.pick(256u64).to_u8())
+        i += 1u64
+    }
+    let idx_opt: Option<u16> = index_of_word(buf.view_of())
+    if idx_opt is .Some(idx) {
+        assert idx < 2048u16
+        let .Some(w) = word_by_index(idx) else {
+            assert false
+            return
+        }
+        assert w.len() == n
+    }
+    let r: PrefixRange = prefix_range(buf.view_of())
+    assert r.start <= r.end && r.end <= 2048u16
+}
+
+test "fuzz_from_entropy_never_traps_on_any_length" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    let n: u64 = t.pick(48u64)
+    let buf: Vec<u8> = Vec.with_capacity(n)
+    let i: u64 = 0u64
+    while i < n {
+        buf.push(t.pick(256u64).to_u8())
+        i += 1u64
+    }
+    let valid_len: bool = n == 16u64 || n == 20u64 || n == 24u64 || n == 28u64 || n == 32u64
+    match try from_entropy(buf.view_of()) {
+        .Ok(m) => {
+            assert valid_len
+            assert m.entropy_len() == n
+        },
+        .Err(e) => {
+            assert !valid_len
+            assert e == .BadEntropyBitCount { bits: n * 8u64 }
+        },
+    }
+}

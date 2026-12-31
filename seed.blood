@@ -1,0 +1,568 @@
+/// Zero-allocation Bitcoin BIP-0039 master seed derivation via PBKDF2-HMAC-SHA512
+/// (2,048 rounds, salt `"mnemonic" || passphrase`, 64-byte output).
+///
+/// Optimized hot path:
+/// - Precomputes the `ipad` and `opad` SHA-512 chaining states (`[u64; 8]` each) once before
+///   the 2,048 iterations (automatically hashing keys longer than 128 bytes per RFC 2104,
+///   which is required for 24-word mnemonics up to 215 bytes).
+/// - Executes iterations `2..=2048` directly on native `[u64; 8]` chaining words using a
+///   specialized fixed-padding 64-byte digest compressor with explicit `simd<u64, 2>` message
+///   schedule and `bc = b ^ c` rounds — zero byte-swaps, zero buffer copies, zero heap
+///   allocations (`@budget(max_heap_allocs: 0)` proven).
+/// - Wipes all intermediate key, phrase, chaining-state, and message-schedule stack buffers
+///   via `std.mem.volatile_zero` / `std.mem.volatile_zero_slice` before returning.
+namespace bip39_mnemonic
+
+/// FIPS 180-4 §5.3.5 SHA-512 initial hash values.
+priv const SHA512_IV: [u64; 8] = [
+    0x6a09e667f3bcc908u64, 0xbb67ae8584caa73bu64, 0x3c6ef372fe94f82bu64, 0xa54ff53a5f1d36f1u64,
+    0x510e527fade682d1u64, 0x9b05688c2b3e6c1fu64, 0x1f83d9abfb41bd6bu64, 0x5be0cd19137e2179u64,
+]
+
+/// FIPS 180-4 §4.2.3 SHA-512 round constants.
+priv const SHA512_K: [u64; 80] = [
+    0x428a2f98d728ae22u64, 0x7137449123ef65cdu64, 0xb5c0fbcfec4d3b2fu64, 0xe9b5dba58189dbbcu64,
+    0x3956c25bf348b538u64, 0x59f111f1b605d019u64, 0x923f82a4af194f9bu64, 0xab1c5ed5da6d8118u64,
+    0xd807aa98a3030242u64, 0x12835b0145706fbeu64, 0x243185be4ee4b28cu64, 0x550c7dc3d5ffb4e2u64,
+    0x72be5d74f27b896fu64, 0x80deb1fe3b1696b1u64, 0x9bdc06a725c71235u64, 0xc19bf174cf692694u64,
+    0xe49b69c19ef14ad2u64, 0xefbe4786384f25e3u64, 0x0fc19dc68b8cd5b5u64, 0x240ca1cc77ac9c65u64,
+    0x2de92c6f592b0275u64, 0x4a7484aa6ea6e483u64, 0x5cb0a9dcbd41fbd4u64, 0x76f988da831153b5u64,
+    0x983e5152ee66dfabu64, 0xa831c66d2db43210u64, 0xb00327c898fb213fu64, 0xbf597fc7beef0ee4u64,
+    0xc6e00bf33da88fc2u64, 0xd5a79147930aa725u64, 0x06ca6351e003826fu64, 0x142929670a0e6e70u64,
+    0x27b70a8546d22ffcu64, 0x2e1b21385c26c926u64, 0x4d2c6dfc5ac42aedu64, 0x53380d139d95b3dfu64,
+    0x650a73548baf63deu64, 0x766a0abb3c77b2a8u64, 0x81c2c92e47edaee6u64, 0x92722c851482353bu64,
+    0xa2bfe8a14cf10364u64, 0xa81a664bbc423001u64, 0xc24b8b70d0f89791u64, 0xc76c51a30654be30u64,
+    0xd192e819d6ef5218u64, 0xd69906245565a910u64, 0xf40e35855771202au64, 0x106aa07032bbd1b8u64,
+    0x19a4c116b8d2d0c8u64, 0x1e376c085141ab53u64, 0x2748774cdf8eeb99u64, 0x34b0bcb5e19b48a8u64,
+    0x391c0cb3c5c95a63u64, 0x4ed8aa4ae3418acbu64, 0x5b9cca4f7763e373u64, 0x682e6ff3d6b2b8a3u64,
+    0x748f82ee5defb2fcu64, 0x78a5636f43172f60u64, 0x84c87814a1f0ab72u64, 0x8cc702081a6439ecu64,
+    0x90befffa23631e28u64, 0xa4506cebde82bde9u64, 0xbef9a3f7b2c67915u64, 0xc67178f2e372532bu64,
+    0xca273eceea26619cu64, 0xd186b8c721c0c207u64, 0xeada7dd6cde0eb1eu64, 0xf57d4f7fee6ed178u64,
+    0x06f067aa72176fbau64, 0x0a637dc5a2c898a6u64, 0x113f9804bef90daeu64, 0x1b710b35131c471bu64,
+    0x28db77f523047d84u64, 0x32caab7b40c72493u64, 0x3c9ebe0a15c9bebcu64, 0x431d67c49c100d4cu64,
+    0x4cc5d4becb3e42b6u64, 0x597f299cfc657e2au64, 0x5fcb6fab3ad6faecu64, 0x6c44198c4a475817u64,
+]
+
+/// BIP-39 PBKDF2 salt prefix bytes (`"mnemonic"`).
+priv const SALT_PREFIX: [u8; 8] = [
+    0x6du8, 0x6eu8, 0x65u8, 0x6du8, 0x6fu8, 0x6eu8, 0x69u8, 0x63u8,
+]
+
+priv const HMAC_IPAD_WORD: u64 = 0x3636_3636_3636_3636u64
+priv const HMAC_OPAD_WORD: u64 = 0x5c5c_5c5c_5c5c_5c5cu64
+priv const SHA512_PAD_BIT: u64 = 0x8000_0000_0000_0000u64
+/// Bit length of `(128-byte HMAC key block + 64-byte digest) = 192 bytes = 1536 bits`.
+priv const HMAC_INNER_OUTER_BITS: u64 = 1536u64
+
+// ---------------------------------------------------------------------------
+// SIMD-Accelerated SHA-512 Single-Block Compressor
+// ---------------------------------------------------------------------------
+
+@inline(always)
+@overflow(wrap)
+priv fn sha512_step_v2(
+    x0: simd<u64, 2>,
+    x1: simd<u64, 2>,
+    x4: simd<u64, 2>,
+    x5: simd<u64, 2>,
+    x7: simd<u64, 2>,
+) -> simd<u64, 2> {
+    let wm15: simd<u64, 2> = std.simd.u64x2.from_array([
+        std.simd.u64x2.lane(x0, 1u64),
+        std.simd.u64x2.lane(x1, 0u64),
+    ])
+    let wm7: simd<u64, 2> = std.simd.u64x2.from_array([
+        std.simd.u64x2.lane(x4, 1u64),
+        std.simd.u64x2.lane(x5, 0u64),
+    ])
+    let s0: simd<u64, 2> = ((((wm15 >> 7u64) ^ (wm15 >> 1u64)) ^ (wm15 >> 8u64)) ^ (wm15 << 63u64)) ^ (wm15 << 56u64)
+    let s1: simd<u64, 2> = ((((x7 >> 6u64) ^ (x7 >> 19u64)) ^ (x7 >> 61u64)) ^ (x7 << 45u64)) ^ (x7 << 3u64)
+    (x0 + wm7) + (s0 + s1)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn sha512_r8(
+    mut a: u64,
+    mut b: u64,
+    mut c: u64,
+    mut d: u64,
+    mut e: u64,
+    mut f: u64,
+    mut g: u64,
+    mut h: u64,
+    mut bc: u64,
+    k0: u64,
+    k1: u64,
+    k2: u64,
+    k3: u64,
+    k4: u64,
+    k5: u64,
+    k6: u64,
+    k7: u64,
+) {
+    let t0: u64 = ((h + k0) + ((e & f) ^ (~e & g))) + (e.rotate_right(14u64) ^ e.rotate_right(18u64) ^ e.rotate_right(41u64))
+    let ab0: u64 = a ^ b
+    d = d + t0
+    h = t0 + ((a.rotate_right(28u64) ^ a.rotate_right(34u64) ^ a.rotate_right(39u64)) + ((ab0 & bc) ^ b))
+    bc = ab0
+
+    let t1: u64 = ((g + k1) + ((d & e) ^ (~d & f))) + (d.rotate_right(14u64) ^ d.rotate_right(18u64) ^ d.rotate_right(41u64))
+    let ab1: u64 = h ^ a
+    c = c + t1
+    g = t1 + ((h.rotate_right(28u64) ^ h.rotate_right(34u64) ^ h.rotate_right(39u64)) + ((ab1 & bc) ^ a))
+    bc = ab1
+
+    let t2: u64 = ((f + k2) + ((c & d) ^ (~c & e))) + (c.rotate_right(14u64) ^ c.rotate_right(18u64) ^ c.rotate_right(41u64))
+    let ab2: u64 = g ^ h
+    b = b + t2
+    f = t2 + ((g.rotate_right(28u64) ^ g.rotate_right(34u64) ^ g.rotate_right(39u64)) + ((ab2 & bc) ^ h))
+    bc = ab2
+
+    let t3: u64 = ((e + k3) + ((b & c) ^ (~b & d))) + (b.rotate_right(14u64) ^ b.rotate_right(18u64) ^ b.rotate_right(41u64))
+    let ab3: u64 = f ^ g
+    a = a + t3
+    e = t3 + ((f.rotate_right(28u64) ^ f.rotate_right(34u64) ^ f.rotate_right(39u64)) + ((ab3 & bc) ^ g))
+    bc = ab3
+
+    let t4: u64 = ((d + k4) + ((a & b) ^ (~a & c))) + (a.rotate_right(14u64) ^ a.rotate_right(18u64) ^ a.rotate_right(41u64))
+    let ab4: u64 = e ^ f
+    h = h + t4
+    d = t4 + ((e.rotate_right(28u64) ^ e.rotate_right(34u64) ^ e.rotate_right(39u64)) + ((ab4 & bc) ^ f))
+    bc = ab4
+
+    let t5: u64 = ((c + k5) + ((h & a) ^ (~h & b))) + (h.rotate_right(14u64) ^ h.rotate_right(18u64) ^ h.rotate_right(41u64))
+    let ab5: u64 = d ^ e
+    g = g + t5
+    c = t5 + ((d.rotate_right(28u64) ^ d.rotate_right(34u64) ^ d.rotate_right(39u64)) + ((ab5 & bc) ^ e))
+    bc = ab5
+
+    let t6: u64 = ((b + k6) + ((g & h) ^ (~g & a))) + (g.rotate_right(14u64) ^ g.rotate_right(18u64) ^ g.rotate_right(41u64))
+    let ab6: u64 = c ^ d
+    f = f + t6
+    b = t6 + ((c.rotate_right(28u64) ^ c.rotate_right(34u64) ^ c.rotate_right(39u64)) + ((ab6 & bc) ^ d))
+    bc = ab6
+
+    let t7: u64 = ((a + k7) + ((f & g) ^ (~f & h))) + (f.rotate_right(14u64) ^ f.rotate_right(18u64) ^ f.rotate_right(41u64))
+    let ab7: u64 = b ^ c
+    e = e + t7
+    a = t7 + ((b.rotate_right(28u64) ^ b.rotate_right(34u64) ^ b.rotate_right(39u64)) + ((ab7 & bc) ^ c))
+    bc = ab7
+}
+
+/// Core FIPS 180-4 SHA-512 block compressor operating directly on 8 `simd<u64, 2>` word pairs
+/// (`16` native big-endian `u64` message words) and a caller-owned `wk: [u64; 16]` scratchpad.
+@overflow(wrap)
+priv fn sha512_compress_vectors(
+    mut state: [u64; 8],
+    x0_in: simd<u64, 2>,
+    x1_in: simd<u64, 2>,
+    x2_in: simd<u64, 2>,
+    x3_in: simd<u64, 2>,
+    x4_in: simd<u64, 2>,
+    x5_in: simd<u64, 2>,
+    x6_in: simd<u64, 2>,
+    x7_in: simd<u64, 2>,
+    mut wk: [u64; 16],
+) {
+    let x0: simd<u64, 2> = x0_in
+    let x1: simd<u64, 2> = x1_in
+    let x2: simd<u64, 2> = x2_in
+    let x3: simd<u64, 2> = x3_in
+    let x4: simd<u64, 2> = x4_in
+    let x5: simd<u64, 2> = x5_in
+    let x6: simd<u64, 2> = x6_in
+    let x7: simd<u64, 2> = x7_in
+
+    std.simd.u64x2.store_slice(x0 + std.simd.u64x2.load_slice(SHA512_K, 0u64), mut wk, 0u64)
+    std.simd.u64x2.store_slice(x1 + std.simd.u64x2.load_slice(SHA512_K, 2u64), mut wk, 2u64)
+    std.simd.u64x2.store_slice(x2 + std.simd.u64x2.load_slice(SHA512_K, 4u64), mut wk, 4u64)
+    std.simd.u64x2.store_slice(x3 + std.simd.u64x2.load_slice(SHA512_K, 6u64), mut wk, 6u64)
+    std.simd.u64x2.store_slice(x4 + std.simd.u64x2.load_slice(SHA512_K, 8u64), mut wk, 8u64)
+    std.simd.u64x2.store_slice(x5 + std.simd.u64x2.load_slice(SHA512_K, 10u64), mut wk, 10u64)
+    std.simd.u64x2.store_slice(x6 + std.simd.u64x2.load_slice(SHA512_K, 12u64), mut wk, 12u64)
+    std.simd.u64x2.store_slice(x7 + std.simd.u64x2.load_slice(SHA512_K, 14u64), mut wk, 14u64)
+
+    let a: u64 = state[0u64]
+    let b: u64 = state[1u64]
+    let c: u64 = state[2u64]
+    let d: u64 = state[3u64]
+    let e: u64 = state[4u64]
+    let f: u64 = state[5u64]
+    let g: u64 = state[6u64]
+    let h: u64 = state[7u64]
+    let bc: u64 = b ^ c
+
+    let k: u64 = 16u64
+    while k < 80u64 {
+        sha512_r8(
+            mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h, mut bc,
+            wk[0u64], wk[1u64], wk[2u64], wk[3u64], wk[4u64], wk[5u64], wk[6u64], wk[7u64],
+        )
+        sha512_r8(
+            mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h, mut bc,
+            wk[8u64], wk[9u64], wk[10u64], wk[11u64], wk[12u64], wk[13u64], wk[14u64], wk[15u64],
+        )
+        x0 = sha512_step_v2(x0, x1, x4, x5, x7)
+        std.simd.u64x2.store_slice(x0 + std.simd.u64x2.load_slice(SHA512_K, k), mut wk, 0u64)
+        x1 = sha512_step_v2(x1, x2, x5, x6, x0)
+        std.simd.u64x2.store_slice(x1 + std.simd.u64x2.load_slice(SHA512_K, k + 2u64), mut wk, 2u64)
+        x2 = sha512_step_v2(x2, x3, x6, x7, x1)
+        std.simd.u64x2.store_slice(x2 + std.simd.u64x2.load_slice(SHA512_K, k + 4u64), mut wk, 4u64)
+        x3 = sha512_step_v2(x3, x4, x7, x0, x2)
+        std.simd.u64x2.store_slice(x3 + std.simd.u64x2.load_slice(SHA512_K, k + 6u64), mut wk, 6u64)
+        x4 = sha512_step_v2(x4, x5, x0, x1, x3)
+        std.simd.u64x2.store_slice(x4 + std.simd.u64x2.load_slice(SHA512_K, k + 8u64), mut wk, 8u64)
+        x5 = sha512_step_v2(x5, x6, x1, x2, x4)
+        std.simd.u64x2.store_slice(x5 + std.simd.u64x2.load_slice(SHA512_K, k + 10u64), mut wk, 10u64)
+        x6 = sha512_step_v2(x6, x7, x2, x3, x5)
+        std.simd.u64x2.store_slice(x6 + std.simd.u64x2.load_slice(SHA512_K, k + 12u64), mut wk, 12u64)
+        x7 = sha512_step_v2(x7, x0, x3, x4, x6)
+        std.simd.u64x2.store_slice(x7 + std.simd.u64x2.load_slice(SHA512_K, k + 14u64), mut wk, 14u64)
+        k += 16u64
+    }
+
+    sha512_r8(
+        mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h, mut bc,
+        wk[0u64], wk[1u64], wk[2u64], wk[3u64], wk[4u64], wk[5u64], wk[6u64], wk[7u64],
+    )
+    sha512_r8(
+        mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h, mut bc,
+        wk[8u64], wk[9u64], wk[10u64], wk[11u64], wk[12u64], wk[13u64], wk[14u64], wk[15u64],
+    )
+
+    state[0u64] = state[0u64] + a
+    state[1u64] = state[1u64] + b
+    state[2u64] = state[2u64] + c
+    state[3u64] = state[3u64] + d
+    state[4u64] = state[4u64] + e
+    state[5u64] = state[5u64] + f
+    state[6u64] = state[6u64] + g
+    state[7u64] = state[7u64] + h
+}
+
+/// Compress a 64-byte SHA-512 digest (`digest_words: [u64; 8]`) followed by constant HMAC
+/// final-block padding (`0x8000_0000_0000_0000`, six zero words, and bit-length `1536`)
+/// directly from native `u64` words with zero byte-swaps or byte copies.
+@inline(always)
+priv fn sha512_compress_digest_block(
+    mut state: [u64; 8],
+    digest_words: [u64; 8],
+    mut wk: [u64; 16],
+) {
+    let x0: simd<u64, 2> = std.simd.u64x2.from_array([digest_words[0u64], digest_words[1u64]])
+    let x1: simd<u64, 2> = std.simd.u64x2.from_array([digest_words[2u64], digest_words[3u64]])
+    let x2: simd<u64, 2> = std.simd.u64x2.from_array([digest_words[4u64], digest_words[5u64]])
+    let x3: simd<u64, 2> = std.simd.u64x2.from_array([digest_words[6u64], digest_words[7u64]])
+    let x4: simd<u64, 2> = std.simd.u64x2.from_array([SHA512_PAD_BIT, 0u64])
+    let z: simd<u64, 2> = std.simd.u64x2.splat(0u64)
+    let x7: simd<u64, 2> = std.simd.u64x2.from_array([0u64, HMAC_INNER_OUTER_BITS])
+    sha512_compress_vectors(mut state, x0, x1, x2, x3, x4, z, z, x7, mut wk)
+}
+
+/// Load a 128-byte big-endian block from `blk[0..128]` and compress into `state`.
+@inline
+priv fn sha512_compress_bytes_block(mut state: [u64; 8], blk: [u8], mut wk: [u64; 16]) {
+    let w: [u64; 16] = [0u64; 16]
+    let i: u64 = 0u64
+    while i < 16u64 {
+        w[i] = std.bytes.load_u64_le(blk, i * 8u64).swap_bytes()
+        i += 1u64
+    }
+    let x0: simd<u64, 2> = std.simd.u64x2.from_array([w[0u64], w[1u64]])
+    let x1: simd<u64, 2> = std.simd.u64x2.from_array([w[2u64], w[3u64]])
+    let x2: simd<u64, 2> = std.simd.u64x2.from_array([w[4u64], w[5u64]])
+    let x3: simd<u64, 2> = std.simd.u64x2.from_array([w[6u64], w[7u64]])
+    let x4: simd<u64, 2> = std.simd.u64x2.from_array([w[8u64], w[9u64]])
+    let x5: simd<u64, 2> = std.simd.u64x2.from_array([w[10u64], w[11u64]])
+    let x6: simd<u64, 2> = std.simd.u64x2.from_array([w[12u64], w[13u64]])
+    let x7: simd<u64, 2> = std.simd.u64x2.from_array([w[14u64], w[15u64]])
+    sha512_compress_vectors(mut state, x0, x1, x2, x3, x4, x5, x6, x7, mut wk)
+}
+
+/// Compress 16 native `u64` words XORed with `pad_word` (`ipad` or `opad`) into `state`.
+@inline
+priv fn sha512_compress_key_words(
+    mut state: [u64; 8],
+    key_words: [u64; 16],
+    pad_word: u64,
+    mut wk: [u64; 16],
+) {
+    let p: simd<u64, 2> = std.simd.u64x2.splat(pad_word)
+    let x0: simd<u64, 2> = std.simd.u64x2.from_array([key_words[0u64], key_words[1u64]]) ^ p
+    let x1: simd<u64, 2> = std.simd.u64x2.from_array([key_words[2u64], key_words[3u64]]) ^ p
+    let x2: simd<u64, 2> = std.simd.u64x2.from_array([key_words[4u64], key_words[5u64]]) ^ p
+    let x3: simd<u64, 2> = std.simd.u64x2.from_array([key_words[6u64], key_words[7u64]]) ^ p
+    let x4: simd<u64, 2> = std.simd.u64x2.from_array([key_words[8u64], key_words[9u64]]) ^ p
+    let x5: simd<u64, 2> = std.simd.u64x2.from_array([key_words[10u64], key_words[11u64]]) ^ p
+    let x6: simd<u64, 2> = std.simd.u64x2.from_array([key_words[12u64], key_words[13u64]]) ^ p
+    let x7: simd<u64, 2> = std.simd.u64x2.from_array([key_words[14u64], key_words[15u64]]) ^ p
+    sha512_compress_vectors(mut state, x0, x1, x2, x3, x4, x5, x6, x7, mut wk)
+}
+
+/// Absorb arbitrary-length `data` into a streaming SHA-512 `(state, buf, fill, total)` tuple.
+priv fn sha512_stream_update(
+    mut state: [u64; 8],
+    mut buf: [u8; 128],
+    mut fill: u64,
+    mut total: u64,
+    data: [u8],
+    mut wk: [u64; 16],
+) {
+    let n: u64 = data.len()
+    let at: u64 = 0u64
+    total += n
+    if fill > 0u64 {
+        let room: u64 = 128u64 - fill
+        if n < room {
+            let i: u64 = 0u64
+            while i < n {
+                buf[fill + i] = data[i]
+                i += 1u64
+            }
+            fill += n
+            return
+        }
+        let i: u64 = 0u64
+        while i < room {
+            buf[fill + i] = data[i]
+            i += 1u64
+        }
+        sha512_compress_bytes_block(mut state, buf, mut wk)
+        fill = 0u64
+        at = room
+    }
+    while n - at >= 128u64 {
+        sha512_compress_bytes_block(mut state, data[at..at + 128u64], mut wk)
+        at += 128u64
+    }
+    let rem: u64 = n - at
+    if rem > 0u64 {
+        let i: u64 = 0u64
+        while i < rem {
+            buf[i] = data[at + i]
+            i += 1u64
+        }
+        fill = rem
+    }
+}
+
+/// Pad and finalize a streaming SHA-512 state in place, leaving the 8 digest words in `state`.
+@overflow(wrap)
+priv fn sha512_stream_finish(
+    mut state: [u64; 8],
+    mut buf: [u8; 128],
+    fill: u64,
+    total: u64,
+    mut wk: [u64; 16],
+) {
+    buf[fill] = 0x80u8
+    let pos: u64 = fill + 1u64
+    if pos > 112u64 {
+        let i: u64 = pos
+        while i < 128u64 {
+            buf[i] = 0u8
+            i += 1u64
+        }
+        sha512_compress_bytes_block(mut state, buf, mut wk)
+        let z: u64 = 0u64
+        while z < 112u64 {
+            buf[z] = 0u8
+            z += 1u64
+        }
+    } else {
+        let i: u64 = pos
+        while i < 112u64 {
+            buf[i] = 0u8
+            i += 1u64
+        }
+    }
+    std.bytes.store_u64_le_slice(mut buf, 112u64, (total >> 61u64).swap_bytes())
+    std.bytes.store_u64_le_slice(mut buf, 120u64, (total * 8u64).swap_bytes())
+    sha512_compress_bytes_block(mut state, buf, mut wk)
+}
+
+/// Precompute the RFC 2104 HMAC-SHA512 `(ipad_st, opad_st)` chaining states for `key`.
+priv fn hmac_sha512_precompute_states(
+    key: [u8],
+    mut ipad_st: [u64; 8],
+    mut opad_st: [u64; 8],
+    mut wk: [u64; 16],
+) {
+    let key_words: [u64; 16] = [0u64; 16]
+    defer std.mem.volatile_zero_slice(mut key_words)
+
+    if key.len() > 128u64 {
+        let kh: [u64; 8] = SHA512_IV
+        let kbuf: [u8; 128] = [0u8; 128]
+        defer std.mem.volatile_zero_slice(mut kh)
+        defer std.mem.volatile_zero(mut kbuf)
+        let fill: u64 = 0u64
+        let total: u64 = 0u64
+        sha512_stream_update(mut kh, mut kbuf, mut fill, mut total, key, mut wk)
+        sha512_stream_finish(mut kh, mut kbuf, fill, total, mut wk)
+        let i: u64 = 0u64
+        while i < 8u64 {
+            key_words[i] = kh[i]
+            i += 1u64
+        }
+    } else {
+        let kbuf: [u8; 128] = [0u8; 128]
+        defer std.mem.volatile_zero(mut kbuf)
+        let i: u64 = 0u64
+        while i < key.len() {
+            kbuf[i] = key[i]
+            i += 1u64
+        }
+        let w: u64 = 0u64
+        while w < 16u64 {
+            key_words[w] = std.bytes.load_u64_le(kbuf, w * 8u64).swap_bytes()
+            w += 1u64
+        }
+    }
+
+    ipad_st = SHA512_IV
+    sha512_compress_key_words(mut ipad_st, key_words, HMAC_IPAD_WORD, mut wk)
+    opad_st = SHA512_IV
+    sha512_compress_key_words(mut opad_st, key_words, HMAC_OPAD_WORD, mut wk)
+}
+
+/// Core infallible BIP-39 PBKDF2-HMAC-SHA512 derivation assuming `out.len() >= 64`.
+priv fn pbkdf2_bip39_unchecked(password: [u8], passphrase: [u8], mut out: [u8]) {
+
+    let wk: [u64; 16] = [0u64; 16]
+    defer std.mem.volatile_zero_slice(mut wk)
+
+    let ipad_st: [u64; 8] = [0u64; 8]
+    let opad_st: [u64; 8] = [0u64; 8]
+    defer std.mem.volatile_zero_slice(mut ipad_st)
+    defer std.mem.volatile_zero_slice(mut opad_st)
+
+    hmac_sha512_precompute_states(password, mut ipad_st, mut opad_st, mut wk)
+
+    // Iteration 1: U_1 = HMAC-SHA512(password, "mnemonic" || passphrase || 0x00000001)
+    let inner_st: [u64; 8] = ipad_st
+    defer std.mem.volatile_zero_slice(mut inner_st)
+    let salt_buf: [u8; 128] = [0u8; 128]
+    defer std.mem.volatile_zero(mut salt_buf)
+    let fill: u64 = 0u64
+    let total: u64 = 128u64
+    sha512_stream_update(mut inner_st, mut salt_buf, mut fill, mut total, SALT_PREFIX, mut wk)
+    if passphrase.len() > 0u64 {
+        sha512_stream_update(mut inner_st, mut salt_buf, mut fill, mut total, passphrase, mut wk)
+    }
+    let ctr: [u8; 4] = [0u8, 0u8, 0u8, 1u8]
+    sha512_stream_update(mut inner_st, mut salt_buf, mut fill, mut total, ctr, mut wk)
+    sha512_stream_finish(mut inner_st, mut salt_buf, fill, total, mut wk)
+
+    let u: [u64; 8] = opad_st
+    defer std.mem.volatile_zero_slice(mut u)
+    sha512_compress_digest_block(mut u, inner_st, mut wk)
+
+    let acc: [u64; 8] = u
+    defer std.mem.volatile_zero_slice(mut acc)
+
+    // Iterations 2..=2048: hot loop on native u64 chaining states (zero byte-swaps / copies)
+    let iter: u32 = 1u32
+    while iter < PBKDF2_ROUNDS {
+        inner_st = ipad_st
+        sha512_compress_digest_block(mut inner_st, u, mut wk)
+        u = opad_st
+        sha512_compress_digest_block(mut u, inner_st, mut wk)
+        acc[0u64] = acc[0u64] ^ u[0u64]
+        acc[1u64] = acc[1u64] ^ u[1u64]
+        acc[2u64] = acc[2u64] ^ u[2u64]
+        acc[3u64] = acc[3u64] ^ u[3u64]
+        acc[4u64] = acc[4u64] ^ u[4u64]
+        acc[5u64] = acc[5u64] ^ u[5u64]
+        acc[6u64] = acc[6u64] ^ u[6u64]
+        acc[7u64] = acc[7u64] ^ u[7u64]
+        iter += 1u32
+    }
+
+    // Store 64-byte big-endian seed into out[0..64]
+    let i: u64 = 0u64
+    while i < 8u64 {
+        std.bytes.store_u64_le_slice(mut out, i * 8u64, acc[i].swap_bytes())
+        i += 1u64
+    }
+}
+
+/// Checked BIP-39 PBKDF2-HMAC-SHA512 derivation verifying `out.len() >= 64`.
+priv fn pbkdf2_bip39_into(password: [u8], passphrase: [u8], mut out: [u8]) fails { Bip39Error } {
+    if out.len() < SEED_LEN {
+        fail .BufferTooSmall { needed: SEED_LEN, available: out.len() }
+    }
+    pbkdf2_bip39_unchecked(password, passphrase, mut out)
+}
+
+// ---------------------------------------------------------------------------
+// Public Seed Derivation API
+// ---------------------------------------------------------------------------
+
+/// Derive the 64-byte BIP-39 master seed for `m` and `passphrase` directly into `out[0..64]`
+/// using 2,048 rounds of PBKDF2-HMAC-SHA512 with zero heap allocations.
+///
+/// Pass `""` (empty byte slice) when no optional BIP-39 passphrase is used.
+pub fn to_seed_into(m: Mnemonic, passphrase: [u8], mut out: [u8]) fails { Bip39Error } {
+    if out.len() < SEED_LEN {
+        fail .BufferTooSmall { needed: SEED_LEN, available: out.len() }
+    }
+    let phrase_buf: [u8; 256] = [0u8; 256]
+    defer std.mem.volatile_zero(mut phrase_buf)
+    let plen: u64 = format_phrase_unchecked(m, mut phrase_buf)
+    pbkdf2_bip39_unchecked(phrase_buf[0u64..plen], passphrase, mut out)
+}
+
+/// Associated alias for [[to_seed_into]].
+@inline(always)
+pub fn Mnemonic.to_seed_into(m: Mnemonic, passphrase: [u8], mut out: [u8]) fails { Bip39Error } {
+    to_seed_into(m, passphrase, mut out)?
+}
+
+/// Derive and return the 64-byte BIP-39 master seed for `m` and `passphrase` by value
+/// with zero heap allocations.
+pub fn to_seed(m: Mnemonic, passphrase: [u8]) -> [u8; 64] {
+    let seed: [u8; 64] = [0u8; 64]
+    let phrase_buf: [u8; 256] = [0u8; 256]
+    defer std.mem.volatile_zero(mut phrase_buf)
+    let plen: u64 = format_phrase_unchecked(m, mut phrase_buf)
+    pbkdf2_bip39_unchecked(phrase_buf[0u64..plen], passphrase, mut seed)
+    seed
+}
+
+/// Associated alias for [[to_seed]].
+@inline(always)
+pub fn Mnemonic.to_seed(m: Mnemonic, passphrase: [u8]) -> [u8; 64] {
+    to_seed(m, passphrase)
+}
+
+/// Derive the 64-byte BIP-39 master seed for `m` with a `str` passphrase (zero allocations).
+@inline(always)
+pub fn Mnemonic.to_seed_str(m: Mnemonic, passphrase: str) -> [u8; 64] {
+    let raw: [u8] = passphrase
+    to_seed(m, raw)
+}
+
+/// Parse, validate, and derive the 64-byte BIP-39 master seed from a phrase byte slice and
+/// `passphrase` directly into `out[0..64]` with zero heap allocations.
+///
+/// Validates word count, English wordlist membership, and SHA-256 checksum via [[parse]]
+/// before deriving the seed over the canonical single-space-separated English phrase.
+pub fn phrase_to_seed_into(phrase: [u8], passphrase: [u8], mut out: [u8]) fails { Bip39Error } {
+    let m: Mnemonic = parse(phrase)?
+    to_seed_into(m, passphrase, mut out)?
+}
+
+/// Parse, validate, and derive the 64-byte BIP-39 master seed from a phrase byte slice.
+pub fn phrase_to_seed(phrase: [u8], passphrase: [u8]) -> [u8; 64] fails { Bip39Error } {
+    let seed: [u8; 64] = [0u8; 64]
+    phrase_to_seed_into(phrase, passphrase, mut seed)?
+    seed
+}
+
+/// Derive a 64-byte BIP-39 PBKDF2-HMAC-SHA512 seed directly from raw `phrase` bytes and
+/// `passphrase` bytes without parsing or checksum validation (zero heap allocations).
+pub fn raw_phrase_to_seed_into(phrase: [u8], passphrase: [u8], mut out: [u8]) fails { Bip39Error } {
+    pbkdf2_bip39_into(phrase, passphrase, mut out)?
+}

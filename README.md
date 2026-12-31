@@ -1,0 +1,136 @@
+# `bip39_mnemonic` — Pure Blood Zero-Alloc Bitcoin BIP-0039 Mnemonic & Seed Library
+
+<!-- blood-libs:install:start -->
+> **Install (Blood `v0.0.26`):** `blood pkg add github:Blood-Libs/bip39-mnemonic@v0.1.0 --name bip39_mnemonic` · Pure Blood (`caps: []`, `0 unsafe`, native + freestanding `wasm32-unknown-unknown`).
+<!-- blood-libs:install:end -->
+
+Clean-room, zero-allocation **Bitcoin BIP-0039** mnemonic code and PBKDF2-HMAC-SHA512 seed
+derivation library in pure **Blood `v0.0.26`**, interoperable byte-for-byte with
+[`rust-bitcoin/rust-bip39`](https://github.com/rust-bitcoin/rust-bip39) (`bip39 3.0.0`) and
+verified against all **24 official Trezor / BIP-0039 test vectors**.
+
+Core capabilities:
+
+- **Official BIP-0039 English Wordlist (`wordlist.blood`, `15.2 KiB` static):**
+  - All 2,048 official words (`"abandon"` = `0` .. `"zoo"` = `2047`) stored in a single packed
+    static byte table (`11,068` bytes) + `2,049` `u16` offsets (`4,098` bytes) + 27-entry
+    first-letter jump table (`54` bytes) — zero runtime initialization.
+  - SHA-256 verified against Bitcoin `english.txt`
+    (`2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda`).
+  - Zero-allocation O(1) index lookup (`word_by_index`, `write_word_by_index`), first-letter
+    accelerated binary search (`index_of_word`, `<= 8` steps), and O(log 2048) prefix
+    autocomplete (`prefix_range`, `PrefixCursor`, `words_by_prefix_count`,
+    `words_by_prefix_indices_into`, `words_by_prefix`).
+- **Compact 50-Byte `Mnemonic` Codec (`mnemonic.blood`, `@derive(Copy, Eq, Hash)`):**
+  - Supports all 5 official BIP-39 sizes: `128`b (`12` words / `4`b checksum), `160`b (`15`
+    words / `5`b), `192`b (`18` words / `6`b), `224`b (`21` words / `7`b), and `256`b (`24`
+    words / `8`b).
+  - Single-pass bit-accumulator `from_entropy`, `from_word_indices`, `to_entropy_into`,
+    `format_phrase_into`, `checksum`, and owned `to_entropy` / `to_phrase`.
+  - Single-pass `parse` / `parse_str` / `validate_phrase` splitting ASCII whitespace and UTF-8
+    ideographic space (`U+3000`), matching `bip39 3.0.0` error precedence (`BadWordCount`
+    before `UnknownWord`, then `InvalidChecksum`).
+  - Redacted `Show` implementation (`"Mnemonic(English, N words)"`) that never leaks recovery
+    words into logs or debug output.
+- **High-Speed PBKDF2-HMAC-SHA512 Seed Derivation (`seed.blood`):**
+  - Zero-allocation 2,048-round PBKDF2-HMAC-SHA512 (`to_seed_into`, `to_seed`, `to_seed_str`,
+    `phrase_to_seed_into`, `phrase_to_seed`, `raw_phrase_to_seed_into`) with salt
+    `"mnemonic" || passphrase` and 64-byte output.
+  - Precomputes `ipad` and `opad` SHA-512 chaining states once before the 2,048 rounds, runs
+    iterations `2..=2048` directly on native `[u64; 8]` words with explicit `simd<u64, 2>`
+    message schedule (zero byte-swaps or buffer copies in the hot loop), and scrubs sensitive
+    stack buffers via `std.mem.volatile_zero` before returning.
+
+Design highlights:
+
+- **Pure & freestanding:** `caps: []`, `0 unsafe`, `0 extern service`, zero external
+  dependencies (`std` only) — compiles identically to native LLVM, BIR VM, and freestanding
+  `wasm32-unknown-unknown` with **0 host imports**.
+- **Proven zero allocations:** Verified with `@budget(max_heap_allocs: 0)` across
+  `index_of_word`, `word_by_index`, `prefix_range`, `from_entropy`, `parse`, `validate_phrase`,
+  `to_entropy_into`, `format_phrase_into`, `to_seed_into`, and `phrase_to_seed_into`
+  (including all 2,048 PBKDF2-HMAC-SHA512 rounds on 24-word mnemonics and >128B passphrases).
+- **Zero lint findings:** Passes `blood check`, `blood test --engine vm` (`57` tests), and
+  `blood lint` (`0 lint findings`).
+
+## Installation
+
+Add `bip39_mnemonic` to your `package.blood`:
+
+```blood
+Package {
+    name: "my_wallet"
+    src: "."
+    deps: [
+        Dep { name: "bip39_mnemonic", git: "https://github.com/Blood-Libs/bip39-mnemonic", tag: "v0.1.0", caps: [] }
+    ]
+    caps: []
+}
+```
+
+## Quick Start
+
+### Entropy -> Mnemonic -> 64-Byte Seed (`0` Heap Allocations)
+
+```blood
+let entropy: [u8; 16] = [0u8; 16]
+let m: bip39_mnemonic.Mnemonic = bip39_mnemonic.from_entropy(entropy)?
+
+// Format canonical ASCII phrase on the stack (0 heap allocations)
+let phrase_buf: [u8; 256] = [0u8; 256]
+let plen: u64 = bip39_mnemonic.format_phrase_into(m, mut phrase_buf)?
+
+// Parse & verify checksum on the stack (0 heap allocations)
+let parsed: bip39_mnemonic.Mnemonic = bip39_mnemonic.parse(phrase_buf[0u64..plen])?
+
+// Derive 64-byte master seed (2,048 PBKDF2-HMAC-SHA512 rounds, 0 heap allocations)
+let seed: [u8; 64] = [0u8; 64]
+bip39_mnemonic.to_seed_into(parsed, "TREZOR", mut seed)?
+```
+
+### Zero-Allocation Wordlist Autocomplete
+
+```blood
+let range: bip39_mnemonic.PrefixRange = bip39_mnemonic.prefix_range("act")
+let count: u64 = range.len() // 5 ("act", "action", "actor", "actress", "actual")
+let cur: bip39_mnemonic.PrefixCursor = range.cursor()
+while true {
+    let .Some(word) = cur.next_word() else { break }
+    // ...
+}
+```
+
+## Parity & Coverage vs Upstream (`bip39 3.0.0` / BIP-0039)
+
+| Feature / Area | `bip39_mnemonic` `v0.1.0` | Upstream `bip39 3.0.0` | Notes |
+|---|---|---|---|
+| Official English 2,048-word list | Complete (SHA-256 verified) | Complete | `15.2 KiB` packed static table + first-letter index |
+| Word lookup (`index_of_word`) | Complete (`O(log N)`, `0` alloc) | `Language::find_word` | First-letter bucket narrows search to `<= 8` steps |
+| Prefix autocomplete | Complete (`PrefixRange` / `PrefixCursor` / `words_by_prefix`) | `Language::words_by_prefix_iter` | O(log 2048) range bounds, `0` alloc cursor |
+| All 5 entropy sizes (`128..=256`b) | Complete (`12`/`15`/`18`/`21`/`24` words) | Complete (`WordCount`) | Single-pass bit-accumulator packing/unpacking |
+| Parse & SHA-256 checksum check | Complete (`parse`, `parse_str`, `validate_phrase`) | `parse_in_normalized` / `parse` | ASCII whitespace + `U+3000`; identical error precedence |
+| Parse without checksum check | Complete (`parse_without_checksum_check`) | `parse_in_normalized_without_checksum_check` | Still enforces valid word count and wordlist membership |
+| Entropy extraction (`0` alloc + `Vec`) | Complete (`to_entropy_into`, `to_entropy`) | `to_entropy_array` / `to_entropy` | Exact byte-for-byte round-trip |
+| Checksum accessor | Complete (`Mnemonic.checksum()`) | `Mnemonic::checksum()` | Right-aligned `4..=8` checksum bits |
+| PBKDF2-HMAC-SHA512 seed (`2,048` rounds) | Complete (`to_seed_into`, `to_seed`, `phrase_to_seed_into`) | `to_seed_normalized` / `to_seed` | Native `u64` register loop + SIMD `u64x2`, `0` alloc |
+| Redacted debug/show output | Complete (`Show` -> `"Mnemonic(English, N words)"`) | `Debug` omits words | Never prints mnemonic words |
+| All 24 Trezor English vectors | 24/24 byte-for-byte verified | 24/24 verified | Entropy, phrase, and `"TREZOR"` 64B seed |
+| Non-English wordlists & NFKD | Out of scope in `v0.1.0` | Optional Cargo features (`all-languages`, `unicode-normalization`) | English-only ASCII NFKD-canonical core; passphrases take raw UTF-8 bytes |
+| OS RNG (`generate`) | Out of scope (`caps: []` pure core) | Optional `rand` feature (`getrandom`) | Caller supplies CSPRNG bytes to `from_entropy` |
+
+## Known Limitations
+
+- `v0.1.0` implements the official **English** BIP-0039 wordlist (which is already ASCII and
+  Unicode NFKD-invariant). Non-English BIP-0039 wordlists and full Unicode NFKD normalization
+  for non-ASCII passphrases are not bundled in the zero-dependency core; callers passing
+  non-ASCII passphrases that require NFKD normalization should normalize to UTF-8 NFKD bytes
+  before calling `to_seed_into`.
+- Random entropy generation (`OsRng`) is intentionally outside this `caps: []` pure library so
+  it remains 100% deterministic and freestanding `wasm32-unknown-unknown` compatible; pass
+  cryptographically secure random bytes from your host CSPRNG into `from_entropy`.
+
+## Credits & License
+
+Licensed under the **Apache License, Version 2.0** (see [`LICENSE`](LICENSE)).
+Upstream attribution (`rust-bitcoin/rust-bip39` `3.0.0`, `CC0-1.0`) and official BIP-0039
+vector provenance are documented in [`NOTICE.md`](NOTICE.md).

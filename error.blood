@@ -1,0 +1,152 @@
+/// BIP-0039 specification constants, supported `WordCount` variants, and zero-allocation
+/// error taxonomy (`Bip39Error`) shared across `bip39_mnemonic`.
+namespace bip39_mnemonic
+
+// ---------------------------------------------------------------------------
+// Bitcoin BIP-0039 Specification Constants
+// ---------------------------------------------------------------------------
+
+/// Number of words in an official BIP-39 wordlist (`2^11 = 2048`).
+pub const WORDLIST_LEN: u64 = 2048u64
+
+/// Minimum supported BIP-39 mnemonic word count (`128`-bit entropy + `4`-bit checksum).
+pub const MIN_WORD_COUNT: u8 = 12u8
+
+/// Maximum supported BIP-39 mnemonic word count (`256`-bit entropy + `8`-bit checksum).
+pub const MAX_WORD_COUNT: u8 = 24u8
+
+/// Minimum supported BIP-39 entropy size in bytes (`128` bits).
+pub const MIN_ENTROPY_BYTES: u64 = 16u64
+
+/// Maximum supported BIP-39 entropy size in bytes (`256` bits).
+pub const MAX_ENTROPY_BYTES: u64 = 32u64
+
+/// Maximum byte length of a canonical space-separated 24-word English BIP-39 phrase
+/// (`24 * 8` max word length + `23` single ASCII spaces = `215` bytes).
+pub const MAX_PHRASE_BYTES: u64 = 215u64
+
+/// Derived BIP-39 master seed length in bytes (`512` bits).
+pub const SEED_LEN: u64 = 64u64
+
+/// Official BIP-39 PBKDF2-HMAC-SHA512 iteration count (`2048` rounds).
+pub const PBKDF2_ROUNDS: u32 = 2048u32
+
+/// Minimum English BIP-39 word length in ASCII bytes (`3`, e.g. `"act"`, `"zoo"`).
+pub const MIN_WORD_LEN: u64 = 3u64
+
+/// Maximum English BIP-39 word length in ASCII bytes (`8`, e.g. `"abstract"`).
+pub const MAX_WORD_LEN: u64 = 8u64
+
+/// Official SHA-256 hex digest of the newline-terminated Bitcoin BIP-0039 English wordlist
+/// (`english.txt`, 2,048 words).
+pub const WORDLIST_ENGLISH_SHA256_HEX: str =
+    "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
+
+// ---------------------------------------------------------------------------
+// Supported Word Counts
+// ---------------------------------------------------------------------------
+
+/// Supported Bitcoin BIP-0039 mnemonic word counts.
+@derive(Copy, Eq, Hash, Show)
+pub enum WordCount {
+    /// 12-word mnemonic (`128`-bit entropy, `4`-bit checksum).
+    Words12,
+    /// 15-word mnemonic (`160`-bit entropy, `5`-bit checksum).
+    Words15,
+    /// 18-word mnemonic (`192`-bit entropy, `6`-bit checksum).
+    Words18,
+    /// 21-word mnemonic (`224`-bit entropy, `7`-bit checksum).
+    Words21,
+    /// 24-word mnemonic (`256`-bit entropy, `8`-bit checksum).
+    Words24,
+}
+
+/// Number of words (`12`, `15`, `18`, `21`, or `24`).
+@inline(always)
+pub fn WordCount.word_count(wc: WordCount) -> u8 {
+    match wc {
+        .Words12 => 12u8,
+        .Words15 => 15u8,
+        .Words18 => 18u8,
+        .Words21 => 21u8,
+        .Words24 => 24u8,
+    }
+}
+
+/// Entropy byte length (`16`, `20`, `24`, `28`, or `32`).
+@inline(always)
+pub fn WordCount.entropy_bytes(wc: WordCount) -> u64 {
+    match wc {
+        .Words12 => 16u64,
+        .Words15 => 20u64,
+        .Words18 => 24u64,
+        .Words21 => 28u64,
+        .Words24 => 32u64,
+    }
+}
+
+/// Entropy bit length (`128`, `160`, `192`, `224`, or `256`).
+@inline(always)
+pub fn WordCount.entropy_bits(wc: WordCount) -> u64 {
+    wc.entropy_bytes() * 8u64
+}
+
+/// SHA-256 checksum length in bits (`4`, `5`, `6`, `7`, or `8`).
+@inline(always)
+pub fn WordCount.checksum_bits(wc: WordCount) -> u8 {
+    match wc {
+        .Words12 => 4u8,
+        .Words15 => 5u8,
+        .Words18 => 6u8,
+        .Words21 => 7u8,
+        .Words24 => 8u8,
+    }
+}
+
+/// Convert a numeric word count (`12`, `15`, `18`, `21`, `24`) into a [[WordCount]].
+@inline
+pub fn WordCount.from_word_count(count: u64) -> WordCount fails { Bip39Error } {
+    match count {
+        12u64 => .Words12,
+        15u64 => .Words15,
+        18u64 => .Words18,
+        21u64 => .Words21,
+        24u64 => .Words24,
+        _ => fail .BadWordCount { count },
+    }
+}
+
+/// Convert an entropy byte length (`16`, `20`, `24`, `28`, `32`) into a [[WordCount]].
+@inline
+pub fn WordCount.from_entropy_bytes(bytes: u64) -> WordCount fails { Bip39Error } {
+    match bytes {
+        16u64 => .Words12,
+        20u64 => .Words15,
+        24u64 => .Words18,
+        28u64 => .Words21,
+        32u64 => .Words24,
+        _ => fail .BadEntropyBitCount { bits: bytes * 8u64 },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Error Taxonomy
+// ---------------------------------------------------------------------------
+
+/// Errors produced during BIP-39 entropy encoding, phrase parsing, validation,
+/// buffer formatting, or seed derivation.
+@derive(Copy, Eq, Hash, Show)
+pub enum Bip39Error {
+    /// Phrase did not contain `12`, `15`, `18`, `21`, or `24` words.
+    BadWordCount { count: u64 },
+    /// Word at 0-based position `index` is not present in the BIP-39 English wordlist.
+    UnknownWord { index: u64 },
+    /// Entropy length was not a multiple of 32 bits in `128..=256` bits.
+    BadEntropyBitCount { bits: u64 },
+    /// SHA-256 checksum bits encoded in the final word do not match the entropy digest.
+    InvalidChecksum,
+    /// Caller-supplied output buffer was too small for the requested bytes.
+    BufferTooSmall { needed: u64, available: u64 },
+    /// Word index was out of range (`>= 2048`).
+    InvalidWordIndex { index: u16 },
+}

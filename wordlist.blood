@@ -1,0 +1,487 @@
+/// Official Bitcoin BIP-0039 English wordlist (2,048 words, strict lexicographical order).
+///
+/// Stored as a single packed static string (`11,068` bytes) plus `2,049` `u16` offsets
+/// (`4,098` bytes) and a 27-entry first-letter jump table (`54` bytes) — `15.2 KiB` total
+/// with zero runtime initialization and zero heap allocations for lookups and prefix queries.
+/// Official SHA-256 of `english.txt`:
+/// `2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda`.
+namespace bip39_mnemonic
+
+/// Concatenated 2,048 official BIP-39 English words (`"abandon"` .. `"zoo"`, 11,068 ASCII bytes).
+priv const WORD_DATA: str = "abandonabilityableaboutaboveabsentabsorbabstractabsurdabuseaccessaccidentaccountaccuseachieveacidacousticacquireacrossactactionactoractressactualadaptaddaddictaddressadjustadmitadultadvanceadviceaerobicaffairaffordafraidagainageagentagreeaheadaimairairportaislealarmalbumalcoholalertalienallalleyallowalmostalonealphaalreadyalsoalteralwaysamateuramazingamongamountamusedanalystanchorancientangerangleangryanimalankleannounceannualanotheranswerantennaantiqueanxietyanyapartapologyappearappleapproveaprilarcharcticareaarenaarguearmarmedarmorarmyaroundarrangearrestarrivearrowartartefactartistartworkaskaspectassaultassetassistassumeasthmaathleteatomattackattendattitudeattractauctionauditaugustauntauthorautoautumnaverageavocadoavoidawakeawareawayawesomeawfulawkwardaxisbabybachelorbaconbadgebagbalancebalconyballbamboobananabannerbarbarelybargainbarrelbasebasicbasketbattlebeachbeanbeautybecausebecomebeefbeforebeginbehavebehindbelievebelowbeltbenchbenefitbestbetraybetterbetweenbeyondbicyclebidbikebindbiologybirdbirthbitterblackbladeblameblanketblastbleakblessblindbloodblossomblouseblueblurblushboardboatbodyboilbombbonebonusbookboostborderboringborrowbossbottombounceboxboybracketbrainbrandbrassbravebreadbreezebrickbridgebriefbrightbringbriskbroccolibrokenbronzebroombrotherbrownbrushbubblebuddybudgetbuffalobuildbulbbulkbulletbundlebunkerburdenburgerburstbusbusinessbusybutterbuyerbuzzcabbagecabincablecactuscagecakecallcalmcameracampcancanalcancelcandycannoncanoecanvascanyoncapablecapitalcaptaincarcarboncardcargocarpetcarrycartcasecashcasinocastlecasualcatcatalogcatchcategorycattlecaughtcausecautioncaveceilingcelerycementcensuscenturycerealcertainchairchalkchampionchangechaoschapterchargechasechatcheapcheckcheesechefcherrychestchickenchiefchildchimneychoicechoosechronicchucklechunkchurncigarcinnamoncirclecitizencitycivilclaimclapclarifyclawclaycleanclerkcleverclickclientcliffclimbclinicclipclockclogcloseclothcloudclownclubclumpclusterclutchcoachcoastcoconutcodecoffeecoilcoincollectcolorcolumncombinecomecomfortcomiccommoncompanyconcertconductconfirmcongressconnectconsidercontrolconvincecookcoolcoppercopycoralcorecorncorrectcostcottoncouchcountrycouplecoursecousincovercoyotecrackcradlecraftcramcranecrashcratercrawlcrazycreamcreditcreekcrewcricketcrimecrispcriticcropcrosscrouchcrowdcrucialcruelcruisecrumblecrunchcrushcrycrystalcubeculturecupcupboardcuriouscurrentcurtaincurvecushioncustomcutecycledaddamagedampdancedangerdaringdashdaughterdawndaydealdebatedebrisdecadedecemberdecidedeclinedecoratedecreasedeerdefensedefinedefydegreedelaydeliverdemanddemisedenialdentistdenydepartdependdepositdepthdeputyderivedescribedesertdesigndeskdespairdestroydetaildetectdevelopdevicedevotediagramdialdiamonddiarydicedieseldietdifferdigitaldignitydilemmadinnerdinosaurdirectdirtdisagreediscoverdiseasedishdismissdisorderdisplaydistancedivertdividedivorcedizzydoctordocumentdogdolldolphindomaindonatedonkeydonordoordosedoubledovedraftdragondramadrasticdrawdreamdressdriftdrilldrinkdripdrivedropdrumdryduckdumbduneduringdustdutchdutydwarfdynamiceagereagleearlyearneartheasilyeasteasyechoecologyeconomyedgeediteducateefforteggeighteitherelbowelderelectricelegantelementelephantelevatoreliteelseembarkembodyembraceemergeemotionemployempoweremptyenableenactendendlessendorseenemyenergyenforceengageengineenhanceenjoyenlistenoughenrichenrollensureenterentireentryenvelopeepisodeequalequiperaeraseerodeerosionerroreruptescapeessayessenceestateeternalethicsevidenceevilevokeevolveexactexampleexcessexchangeexciteexcludeexcuseexecuteexerciseexhaustexhibitexileexistexitexoticexpandexpectexpireexplainexposeexpressextendextraeyeeyebrowfabricfacefacultyfadefaintfaithfallfalsefamefamilyfamousfanfancyfantasyfarmfashionfatfatalfatherfatiguefaultfavoritefeaturefebruaryfederalfeefeedfeelfemalefencefestivalfetchfeverfewfiberfictionfieldfigurefilefilmfilterfinalfindfinefingerfinishfirefirmfirstfiscalfishfitfitnessfixflagflameflashflatflavorfleeflightflipfloatflockfloorflowerfluidflushflyfoamfocusfogfoilfoldfollowfoodfootforceforestforgetforkfortuneforumforwardfossilfosterfoundfoxfragileframefrequentfreshfriendfringefrogfrontfrostfrownfrozenfruitfuelfunfunnyfurnacefuryfuturegadgetgaingalaxygallerygamegapgaragegarbagegardengarlicgarmentgasgaspgategathergaugegazegeneralgeniusgenregentlegenuinegestureghostgiantgiftgigglegingergiraffegirlgivegladglanceglareglassglideglimpseglobegloomglorygloveglowgluegoatgoddessgoldgoodgoosegorillagospelgossipgoverngowngrabgracegraingrantgrapegrassgravitygreatgreengridgriefgritgrocerygroupgrowgruntguardguessguideguiltguitargungymhabithairhalfhammerhamsterhandhappyharborhardharshharvesthathavehawkhazardheadhealthheartheavyhedgehogheighthellohelmethelphenherohiddenhighhillhinthiphirehistoryhobbyhockeyholdholeholidayhollowhomehoneyhoodhopehornhorrorhorsehospitalhosthotelhourhoverhubhugehumanhumblehumorhundredhungryhunthurdlehurryhurthusbandhybridiceiconideaidentifyidleignoreillillegalillnessimageimitateimmenseimmuneimpactimposeimproveimpulseinchincludeincomeincreaseindexindicateindoorindustryinfantinflictinforminhaleinheritinitialinjectinjuryinmateinnerinnocentinputinquiryinsaneinsectinsideinspireinstallintactinterestintoinvestinviteinvolveironislandisolateissueitemivoryjacketjaguarjarjazzjealousjeansjellyjeweljobjoinjokejourneyjoyjudgejuicejumpjunglejuniorjunkjustkangarookeenkeepketchupkeykickkidkidneykindkingdomkisskitkitchenkitekittenkiwikneeknifeknockknowlablabellaborladderladylakelamplanguagelaptoplargelaterlatinlaughlaundrylavalawlawnlawsuitlayerlazyleaderleaflearnleavelectureleftleglegallegendleisurelemonlendlengthlensleopardlessonletterlevelliarlibertylibrarylicenselifeliftlightlikelimblimitlinklionliquidlistlittlelivelizardloadloanlobsterlocallocklogiclonelylonglooplotteryloudloungeloveloyalluckyluggagelumberlunarlunchluxurylyricsmachinemadmagicmagnetmaidmailmainmajormakemammalmanmanagemandatemangomansionmanualmaplemarblemarchmarginmarinemarketmarriagemaskmassmastermatchmaterialmathmatrixmattermaximummazemeadowmeanmeasuremeatmechanicmedalmediamelodymeltmembermemorymentionmenumercymergemeritmerrymeshmessagemetalmethodmiddlemidnightmilkmillionmimicmindminimumminorminutemiraclemirrormiserymissmistakemixmixedmixturemobilemodelmodifymommomentmonitormonkeymonstermonthmoonmoralmoremorningmosquitomothermotionmotormountainmousemovemoviemuchmuffinmulemultiplymusclemuseummushroommusicmustmutualmyselfmysterymythnaivenamenapkinnarrownastynationnaturenearneckneednegativeneglectneithernephewnervenestnetnetworkneutralnevernewsnextnicenightnoblenoisenomineenoodlenormalnorthnosenotablenotenothingnoticenovelnownuclearnumbernursenutoakobeyobjectobligeobscureobserveobtainobviousoccuroceanoctoberodoroffofferofficeoftenoilokayoldoliveolympicomitonceoneoniononlineonlyopenoperaopinionopposeoptionorangeorbitorchardorderordinaryorganorientoriginalorphanostrichotheroutdoorouteroutputoutsideovalovenoverownowneroxygenoysterozonepactpaddlepagepairpalacepalmpandapanelpanicpantherpaperparadeparentparkparrotpartypasspatchpathpatientpatrolpatternpausepavepaymentpeacepeanutpearpeasantpelicanpenpenaltypencilpeoplepepperperfectpermitpersonpetphonephotophrasephysicalpianopicnicpicturepiecepigpigeonpillpilotpinkpioneerpipepistolpitchpizzaplaceplanetplasticplateplaypleasepledgepluckplugplungepoempoetpointpolarpolepolicepondponypoolpopularportionpositionpossiblepostpotatopotterypovertypowderpowerpracticepraisepredictpreferpreparepresentprettypreventpriceprideprimaryprintpriorityprisonprivateprizeproblemprocessproduceprofitprogramprojectpromoteproofpropertyprosperprotectproudprovidepublicpuddingpullpulppulsepumpkinpunchpupilpuppypurchasepuritypurposepursepushputpuzzlepyramidqualityquantumquarterquestionquickquitquizquoterabbitraccoonracerackradarradiorailrainraiserallyrampranchrandomrangerapidrarerateratherravenrawrazorreadyrealreasonrebelrebuildrecallreceivereciperecordrecyclereducereflectreformrefuseregionregretregularrejectrelaxreleasereliefrelyremainrememberremindremoverenderrenewrentreopenrepairrepeatreplacereportrequirerescueresembleresistresourceresponseresultretireretreatreturnreunionrevealreviewrewardrhythmribribbonricerichrideridgeriflerightrigidringriotrippleriskritualrivalriverroadroastrobotrobustrocketromanceroofrookieroomroserotateroughroundrouteroyalrubberruderugrulerunrunwayruralsadsaddlesadnesssafesailsaladsalmonsalonsaltsalutesamesamplesandsatisfysatoshisaucesausagesavesayscalescanscarescattersceneschemeschoolsciencescissorsscorpionscoutscrapscreenscriptscrubseasearchseasonseatsecondsecretsectionsecurityseedseeksegmentselectsellseminarseniorsensesentenceseriesservicesessionsettlesetupsevenshadowshaftshallowshareshedshellsheriffshieldshiftshineshipshivershockshoeshootshopshortshouldershoveshrimpshrugshuffleshysiblingsicksidesiegesightsignsilentsilksillysilversimilarsimplesincesingsirensistersituatesixsizeskatesketchskiskillskinskirtskullslabslamsleepslendersliceslideslightslimsloganslotslowslushsmallsmartsmilesmokesmoothsnacksnakesnapsniffsnowsoapsoccersocialsocksodasoftsolarsoldiersolidsolutionsolvesomeonesongsoonsorrysortsoulsoundsoupsourcesouthspacesparespatialspawnspeakspecialspeedspellspendspherespicespiderspikespinspiritsplitspoilsponsorspoonsportspotsprayspreadspringspysquaresqueezesquirrelstablestadiumstaffstagestairsstampstandstartstatestaysteaksteelstemstepstereostickstillstingstockstomachstonestoolstorystovestrategystreetstrikestrongstrugglestudentstuffstumblestylesubjectsubmitsubwaysuccesssuchsuddensuffersugarsuggestsuitsummersunsunnysunsetsupersupplysupremesuresurfacesurgesurprisesurroundsurveysuspectsustainswallowswampswapswarmswearsweetswiftswimswingswitchswordsymbolsymptomsyrupsystemtabletackletagtailtalenttalktanktapetargettasktastetattootaxiteachteamtelltentenanttennistenttermtesttextthankthatthemethentheorytheretheythingthisthoughtthreethrivethrowthumbthundertickettidetigertilttimbertimetinytiptiredtissuetitletoasttobaccotodaytoddlertoetogethertoilettokentomatotomorrowtonetonguetonighttooltoothtoptopictoppletorchtornadotortoisetosstotaltouristtowardtowertowntoytracktradetraffictragictraintransfertraptrashtraveltraytreattreetrendtrialtribetricktriggertrimtriptrophytroubletrucktruetrulytrumpettrusttruthtrytubetuitiontumbletunatunnelturkeyturnturtletwelvetwentytwicetwintwisttwotypetypicaluglyumbrellaunableunawareuncleuncoverunderundounfairunfoldunhappyuniformuniqueunituniverseunknownunlockuntilunusualunveilupdateupgradeupholduponupperupseturbanurgeusageuseusedusefuluselessusualutilityvacantvacuumvaguevalidvalleyvalvevanvanishvaporvariousvastvaultvehiclevelvetvendorventurevenueverbverifyversionveryvesselveteranviablevibrantviciousvictoryvideoviewvillagevintageviolinvirtualvirusvisavisitvisualvitalvividvocalvoicevoidvolcanovolumevotevoyagewagewagonwaitwalkwallwalnutwantwarfarewarmwarriorwashwaspwastewaterwavewaywealthweaponwearweaselweatherwebweddingweekendweirdwelcomewestwetwhalewhatwheatwheelwhenwherewhipwhisperwidewidthwifewildwillwinwindowwinewingwinkwinnerwinterwirewisdomwisewishwitnesswolfwomanwonderwoodwoolwordworkworldworryworthwrapwreckwrestlewristwritewrongyardyearyellowyouyoungyouthzebrazerozonezoo"
+
+/// Byte offsets into [[WORD_DATA]] for each word `0..2048` plus sentinel `11068`.
+priv const WORD_OFFSETS: [u16; 2049] = [
+    0u16, 7u16, 14u16, 18u16, 23u16, 28u16, 34u16, 40u16, 48u16, 54u16, 59u16, 65u16, 73u16, 80u16, 86u16, 93u16,
+    97u16, 105u16, 112u16, 118u16, 121u16, 127u16, 132u16, 139u16, 145u16, 150u16, 153u16, 159u16, 166u16, 172u16, 177u16, 182u16,
+    189u16, 195u16, 202u16, 208u16, 214u16, 220u16, 225u16, 228u16, 233u16, 238u16, 243u16, 246u16, 249u16, 256u16, 261u16, 266u16,
+    271u16, 278u16, 283u16, 288u16, 291u16, 296u16, 301u16, 307u16, 312u16, 317u16, 324u16, 328u16, 333u16, 339u16, 346u16, 353u16,
+    358u16, 364u16, 370u16, 377u16, 383u16, 390u16, 395u16, 400u16, 405u16, 411u16, 416u16, 424u16, 430u16, 437u16, 443u16, 450u16,
+    457u16, 464u16, 467u16, 472u16, 479u16, 485u16, 490u16, 497u16, 502u16, 506u16, 512u16, 516u16, 521u16, 526u16, 529u16, 534u16,
+    539u16, 543u16, 549u16, 556u16, 562u16, 568u16, 573u16, 576u16, 584u16, 590u16, 597u16, 600u16, 606u16, 613u16, 618u16, 624u16,
+    630u16, 636u16, 643u16, 647u16, 653u16, 659u16, 667u16, 674u16, 681u16, 686u16, 692u16, 696u16, 702u16, 706u16, 712u16, 719u16,
+    726u16, 731u16, 736u16, 741u16, 745u16, 752u16, 757u16, 764u16, 768u16, 772u16, 780u16, 785u16, 790u16, 793u16, 800u16, 807u16,
+    811u16, 817u16, 823u16, 829u16, 832u16, 838u16, 845u16, 851u16, 855u16, 860u16, 866u16, 872u16, 877u16, 881u16, 887u16, 894u16,
+    900u16, 904u16, 910u16, 915u16, 921u16, 927u16, 934u16, 939u16, 943u16, 948u16, 955u16, 959u16, 965u16, 971u16, 978u16, 984u16,
+    991u16, 994u16, 998u16, 1002u16, 1009u16, 1013u16, 1018u16, 1024u16, 1029u16, 1034u16, 1039u16, 1046u16, 1051u16, 1056u16, 1061u16, 1066u16,
+    1071u16, 1078u16, 1084u16, 1088u16, 1092u16, 1097u16, 1102u16, 1106u16, 1110u16, 1114u16, 1118u16, 1122u16, 1127u16, 1131u16, 1136u16, 1142u16,
+    1148u16, 1154u16, 1158u16, 1164u16, 1170u16, 1173u16, 1176u16, 1183u16, 1188u16, 1193u16, 1198u16, 1203u16, 1208u16, 1214u16, 1219u16, 1225u16,
+    1230u16, 1236u16, 1241u16, 1246u16, 1254u16, 1260u16, 1266u16, 1271u16, 1278u16, 1283u16, 1288u16, 1294u16, 1299u16, 1305u16, 1312u16, 1317u16,
+    1321u16, 1325u16, 1331u16, 1337u16, 1343u16, 1349u16, 1355u16, 1360u16, 1363u16, 1371u16, 1375u16, 1381u16, 1386u16, 1390u16, 1397u16, 1402u16,
+    1407u16, 1413u16, 1417u16, 1421u16, 1425u16, 1429u16, 1435u16, 1439u16, 1442u16, 1447u16, 1453u16, 1458u16, 1464u16, 1469u16, 1475u16, 1481u16,
+    1488u16, 1495u16, 1502u16, 1505u16, 1511u16, 1515u16, 1520u16, 1526u16, 1531u16, 1535u16, 1539u16, 1543u16, 1549u16, 1555u16, 1561u16, 1564u16,
+    1571u16, 1576u16, 1584u16, 1590u16, 1596u16, 1601u16, 1608u16, 1612u16, 1619u16, 1625u16, 1631u16, 1637u16, 1644u16, 1650u16, 1657u16, 1662u16,
+    1667u16, 1675u16, 1681u16, 1686u16, 1693u16, 1699u16, 1704u16, 1708u16, 1713u16, 1718u16, 1724u16, 1728u16, 1734u16, 1739u16, 1746u16, 1751u16,
+    1756u16, 1763u16, 1769u16, 1775u16, 1782u16, 1789u16, 1794u16, 1799u16, 1804u16, 1812u16, 1818u16, 1825u16, 1829u16, 1834u16, 1839u16, 1843u16,
+    1850u16, 1854u16, 1858u16, 1863u16, 1868u16, 1874u16, 1879u16, 1885u16, 1890u16, 1895u16, 1901u16, 1905u16, 1910u16, 1914u16, 1919u16, 1924u16,
+    1929u16, 1934u16, 1938u16, 1943u16, 1950u16, 1956u16, 1961u16, 1966u16, 1973u16, 1977u16, 1983u16, 1987u16, 1991u16, 1998u16, 2003u16, 2009u16,
+    2016u16, 2020u16, 2027u16, 2032u16, 2038u16, 2045u16, 2052u16, 2059u16, 2066u16, 2074u16, 2081u16, 2089u16, 2096u16, 2104u16, 2108u16, 2112u16,
+    2118u16, 2122u16, 2127u16, 2131u16, 2135u16, 2142u16, 2146u16, 2152u16, 2157u16, 2164u16, 2170u16, 2176u16, 2182u16, 2187u16, 2193u16, 2198u16,
+    2204u16, 2209u16, 2213u16, 2218u16, 2223u16, 2229u16, 2234u16, 2239u16, 2244u16, 2250u16, 2255u16, 2259u16, 2266u16, 2271u16, 2276u16, 2282u16,
+    2286u16, 2291u16, 2297u16, 2302u16, 2309u16, 2314u16, 2320u16, 2327u16, 2333u16, 2338u16, 2341u16, 2348u16, 2352u16, 2359u16, 2362u16, 2370u16,
+    2377u16, 2384u16, 2391u16, 2396u16, 2403u16, 2409u16, 2413u16, 2418u16, 2421u16, 2427u16, 2431u16, 2436u16, 2442u16, 2448u16, 2452u16, 2460u16,
+    2464u16, 2467u16, 2471u16, 2477u16, 2483u16, 2489u16, 2497u16, 2503u16, 2510u16, 2518u16, 2526u16, 2530u16, 2537u16, 2543u16, 2547u16, 2553u16,
+    2558u16, 2565u16, 2571u16, 2577u16, 2583u16, 2590u16, 2594u16, 2600u16, 2606u16, 2613u16, 2618u16, 2624u16, 2630u16, 2638u16, 2644u16, 2650u16,
+    2654u16, 2661u16, 2668u16, 2674u16, 2680u16, 2687u16, 2693u16, 2699u16, 2706u16, 2710u16, 2717u16, 2722u16, 2726u16, 2732u16, 2736u16, 2742u16,
+    2749u16, 2756u16, 2763u16, 2769u16, 2777u16, 2783u16, 2787u16, 2795u16, 2803u16, 2810u16, 2814u16, 2821u16, 2829u16, 2836u16, 2844u16, 2850u16,
+    2856u16, 2863u16, 2868u16, 2874u16, 2882u16, 2885u16, 2889u16, 2896u16, 2902u16, 2908u16, 2914u16, 2919u16, 2923u16, 2927u16, 2933u16, 2937u16,
+    2942u16, 2948u16, 2953u16, 2960u16, 2964u16, 2969u16, 2974u16, 2979u16, 2984u16, 2989u16, 2993u16, 2998u16, 3002u16, 3006u16, 3009u16, 3013u16,
+    3017u16, 3021u16, 3027u16, 3031u16, 3036u16, 3040u16, 3045u16, 3052u16, 3057u16, 3062u16, 3067u16, 3071u16, 3076u16, 3082u16, 3086u16, 3090u16,
+    3094u16, 3101u16, 3108u16, 3112u16, 3116u16, 3123u16, 3129u16, 3132u16, 3137u16, 3143u16, 3148u16, 3153u16, 3161u16, 3168u16, 3175u16, 3183u16,
+    3191u16, 3196u16, 3200u16, 3206u16, 3212u16, 3219u16, 3225u16, 3232u16, 3238u16, 3245u16, 3250u16, 3256u16, 3261u16, 3264u16, 3271u16, 3278u16,
+    3283u16, 3289u16, 3296u16, 3302u16, 3308u16, 3315u16, 3320u16, 3326u16, 3332u16, 3338u16, 3344u16, 3350u16, 3355u16, 3361u16, 3366u16, 3374u16,
+    3381u16, 3386u16, 3391u16, 3394u16, 3399u16, 3404u16, 3411u16, 3416u16, 3421u16, 3427u16, 3432u16, 3439u16, 3445u16, 3452u16, 3458u16, 3466u16,
+    3470u16, 3475u16, 3481u16, 3486u16, 3493u16, 3499u16, 3507u16, 3513u16, 3520u16, 3526u16, 3533u16, 3541u16, 3548u16, 3555u16, 3560u16, 3565u16,
+    3569u16, 3575u16, 3581u16, 3587u16, 3593u16, 3600u16, 3606u16, 3613u16, 3619u16, 3624u16, 3627u16, 3634u16, 3640u16, 3644u16, 3651u16, 3655u16,
+    3660u16, 3665u16, 3669u16, 3674u16, 3678u16, 3684u16, 3690u16, 3693u16, 3698u16, 3705u16, 3709u16, 3716u16, 3719u16, 3724u16, 3730u16, 3737u16,
+    3742u16, 3750u16, 3757u16, 3765u16, 3772u16, 3775u16, 3779u16, 3783u16, 3789u16, 3794u16, 3802u16, 3807u16, 3812u16, 3815u16, 3820u16, 3827u16,
+    3832u16, 3838u16, 3842u16, 3846u16, 3852u16, 3857u16, 3861u16, 3865u16, 3871u16, 3877u16, 3881u16, 3885u16, 3890u16, 3896u16, 3900u16, 3903u16,
+    3910u16, 3913u16, 3917u16, 3922u16, 3927u16, 3931u16, 3937u16, 3941u16, 3947u16, 3951u16, 3956u16, 3961u16, 3966u16, 3972u16, 3977u16, 3982u16,
+    3985u16, 3989u16, 3994u16, 3997u16, 4001u16, 4005u16, 4011u16, 4015u16, 4019u16, 4024u16, 4030u16, 4036u16, 4040u16, 4047u16, 4052u16, 4059u16,
+    4065u16, 4071u16, 4076u16, 4079u16, 4086u16, 4091u16, 4099u16, 4104u16, 4110u16, 4116u16, 4120u16, 4125u16, 4130u16, 4135u16, 4141u16, 4146u16,
+    4150u16, 4153u16, 4158u16, 4165u16, 4169u16, 4175u16, 4181u16, 4185u16, 4191u16, 4198u16, 4202u16, 4205u16, 4211u16, 4218u16, 4224u16, 4230u16,
+    4237u16, 4240u16, 4244u16, 4248u16, 4254u16, 4259u16, 4263u16, 4270u16, 4276u16, 4281u16, 4287u16, 4294u16, 4301u16, 4306u16, 4311u16, 4315u16,
+    4321u16, 4327u16, 4334u16, 4338u16, 4342u16, 4346u16, 4352u16, 4357u16, 4362u16, 4367u16, 4374u16, 4379u16, 4384u16, 4389u16, 4394u16, 4398u16,
+    4402u16, 4406u16, 4413u16, 4417u16, 4421u16, 4426u16, 4433u16, 4439u16, 4445u16, 4451u16, 4455u16, 4459u16, 4464u16, 4469u16, 4474u16, 4479u16,
+    4484u16, 4491u16, 4496u16, 4501u16, 4505u16, 4510u16, 4514u16, 4521u16, 4526u16, 4530u16, 4535u16, 4540u16, 4545u16, 4550u16, 4555u16, 4561u16,
+    4564u16, 4567u16, 4572u16, 4576u16, 4580u16, 4586u16, 4593u16, 4597u16, 4602u16, 4608u16, 4612u16, 4617u16, 4624u16, 4627u16, 4631u16, 4635u16,
+    4641u16, 4645u16, 4651u16, 4656u16, 4661u16, 4669u16, 4675u16, 4680u16, 4686u16, 4690u16, 4693u16, 4697u16, 4703u16, 4707u16, 4711u16, 4715u16,
+    4718u16, 4722u16, 4729u16, 4734u16, 4740u16, 4744u16, 4748u16, 4755u16, 4761u16, 4765u16, 4770u16, 4774u16, 4778u16, 4782u16, 4788u16, 4793u16,
+    4801u16, 4805u16, 4810u16, 4814u16, 4819u16, 4822u16, 4826u16, 4831u16, 4837u16, 4842u16, 4849u16, 4855u16, 4859u16, 4865u16, 4870u16, 4874u16,
+    4881u16, 4887u16, 4890u16, 4894u16, 4898u16, 4906u16, 4910u16, 4916u16, 4919u16, 4926u16, 4933u16, 4938u16, 4945u16, 4952u16, 4958u16, 4964u16,
+    4970u16, 4977u16, 4984u16, 4988u16, 4995u16, 5001u16, 5009u16, 5014u16, 5022u16, 5028u16, 5036u16, 5042u16, 5049u16, 5055u16, 5061u16, 5068u16,
+    5075u16, 5081u16, 5087u16, 5093u16, 5098u16, 5106u16, 5111u16, 5118u16, 5124u16, 5130u16, 5136u16, 5143u16, 5150u16, 5156u16, 5164u16, 5168u16,
+    5174u16, 5180u16, 5187u16, 5191u16, 5197u16, 5204u16, 5209u16, 5213u16, 5218u16, 5224u16, 5230u16, 5233u16, 5237u16, 5244u16, 5249u16, 5254u16,
+    5259u16, 5262u16, 5266u16, 5270u16, 5277u16, 5280u16, 5285u16, 5290u16, 5294u16, 5300u16, 5306u16, 5310u16, 5314u16, 5322u16, 5326u16, 5330u16,
+    5337u16, 5340u16, 5344u16, 5347u16, 5353u16, 5357u16, 5364u16, 5368u16, 5371u16, 5378u16, 5382u16, 5388u16, 5392u16, 5396u16, 5401u16, 5406u16,
+    5410u16, 5413u16, 5418u16, 5423u16, 5429u16, 5433u16, 5437u16, 5441u16, 5449u16, 5455u16, 5460u16, 5465u16, 5470u16, 5475u16, 5482u16, 5486u16,
+    5489u16, 5493u16, 5500u16, 5505u16, 5509u16, 5515u16, 5519u16, 5524u16, 5529u16, 5536u16, 5540u16, 5543u16, 5548u16, 5554u16, 5561u16, 5566u16,
+    5570u16, 5576u16, 5580u16, 5587u16, 5593u16, 5599u16, 5604u16, 5608u16, 5615u16, 5622u16, 5629u16, 5633u16, 5637u16, 5642u16, 5646u16, 5650u16,
+    5655u16, 5659u16, 5663u16, 5669u16, 5673u16, 5679u16, 5683u16, 5689u16, 5693u16, 5697u16, 5704u16, 5709u16, 5713u16, 5718u16, 5724u16, 5728u16,
+    5732u16, 5739u16, 5743u16, 5749u16, 5753u16, 5758u16, 5763u16, 5770u16, 5776u16, 5781u16, 5786u16, 5792u16, 5798u16, 5805u16, 5808u16, 5813u16,
+    5819u16, 5823u16, 5827u16, 5831u16, 5836u16, 5840u16, 5846u16, 5849u16, 5855u16, 5862u16, 5867u16, 5874u16, 5880u16, 5885u16, 5891u16, 5896u16,
+    5902u16, 5908u16, 5914u16, 5922u16, 5926u16, 5930u16, 5936u16, 5941u16, 5949u16, 5953u16, 5959u16, 5965u16, 5972u16, 5976u16, 5982u16, 5986u16,
+    5993u16, 5997u16, 6005u16, 6010u16, 6015u16, 6021u16, 6025u16, 6031u16, 6037u16, 6044u16, 6048u16, 6053u16, 6058u16, 6063u16, 6068u16, 6072u16,
+    6079u16, 6084u16, 6090u16, 6096u16, 6104u16, 6108u16, 6115u16, 6120u16, 6124u16, 6131u16, 6136u16, 6142u16, 6149u16, 6155u16, 6161u16, 6165u16,
+    6172u16, 6175u16, 6180u16, 6187u16, 6193u16, 6198u16, 6204u16, 6207u16, 6213u16, 6220u16, 6226u16, 6233u16, 6238u16, 6242u16, 6247u16, 6251u16,
+    6258u16, 6266u16, 6272u16, 6278u16, 6283u16, 6291u16, 6296u16, 6300u16, 6305u16, 6309u16, 6315u16, 6319u16, 6327u16, 6333u16, 6339u16, 6347u16,
+    6352u16, 6356u16, 6362u16, 6368u16, 6375u16, 6379u16, 6384u16, 6388u16, 6394u16, 6400u16, 6405u16, 6411u16, 6417u16, 6421u16, 6425u16, 6429u16,
+    6437u16, 6444u16, 6451u16, 6457u16, 6462u16, 6466u16, 6469u16, 6476u16, 6483u16, 6488u16, 6492u16, 6496u16, 6500u16, 6505u16, 6510u16, 6515u16,
+    6522u16, 6528u16, 6534u16, 6539u16, 6543u16, 6550u16, 6554u16, 6561u16, 6567u16, 6572u16, 6575u16, 6582u16, 6588u16, 6593u16, 6596u16, 6599u16,
+    6603u16, 6609u16, 6615u16, 6622u16, 6629u16, 6635u16, 6642u16, 6647u16, 6652u16, 6659u16, 6663u16, 6666u16, 6671u16, 6677u16, 6682u16, 6685u16,
+    6689u16, 6692u16, 6697u16, 6704u16, 6708u16, 6712u16, 6715u16, 6720u16, 6726u16, 6730u16, 6734u16, 6739u16, 6746u16, 6752u16, 6758u16, 6764u16,
+    6769u16, 6776u16, 6781u16, 6789u16, 6794u16, 6800u16, 6808u16, 6814u16, 6821u16, 6826u16, 6833u16, 6838u16, 6844u16, 6851u16, 6855u16, 6859u16,
+    6863u16, 6866u16, 6871u16, 6877u16, 6883u16, 6888u16, 6892u16, 6898u16, 6902u16, 6906u16, 6912u16, 6916u16, 6921u16, 6926u16, 6931u16, 6938u16,
+    6943u16, 6949u16, 6955u16, 6959u16, 6965u16, 6970u16, 6974u16, 6979u16, 6983u16, 6990u16, 6996u16, 7003u16, 7008u16, 7012u16, 7019u16, 7024u16,
+    7030u16, 7034u16, 7041u16, 7048u16, 7051u16, 7058u16, 7064u16, 7070u16, 7076u16, 7083u16, 7089u16, 7095u16, 7098u16, 7103u16, 7108u16, 7114u16,
+    7122u16, 7127u16, 7133u16, 7140u16, 7145u16, 7148u16, 7154u16, 7158u16, 7163u16, 7167u16, 7174u16, 7178u16, 7184u16, 7189u16, 7194u16, 7199u16,
+    7205u16, 7212u16, 7217u16, 7221u16, 7227u16, 7233u16, 7238u16, 7242u16, 7248u16, 7252u16, 7256u16, 7261u16, 7266u16, 7270u16, 7276u16, 7280u16,
+    7284u16, 7288u16, 7295u16, 7302u16, 7310u16, 7318u16, 7322u16, 7328u16, 7335u16, 7342u16, 7348u16, 7353u16, 7361u16, 7367u16, 7374u16, 7380u16,
+    7387u16, 7394u16, 7400u16, 7407u16, 7412u16, 7417u16, 7424u16, 7429u16, 7437u16, 7443u16, 7450u16, 7455u16, 7462u16, 7469u16, 7476u16, 7482u16,
+    7489u16, 7496u16, 7503u16, 7508u16, 7516u16, 7523u16, 7530u16, 7535u16, 7542u16, 7548u16, 7555u16, 7559u16, 7563u16, 7568u16, 7575u16, 7580u16,
+    7585u16, 7590u16, 7598u16, 7604u16, 7611u16, 7616u16, 7620u16, 7623u16, 7629u16, 7636u16, 7643u16, 7650u16, 7657u16, 7665u16, 7670u16, 7674u16,
+    7678u16, 7683u16, 7689u16, 7696u16, 7700u16, 7704u16, 7709u16, 7714u16, 7718u16, 7722u16, 7727u16, 7732u16, 7736u16, 7741u16, 7747u16, 7752u16,
+    7757u16, 7761u16, 7765u16, 7771u16, 7776u16, 7779u16, 7784u16, 7789u16, 7793u16, 7799u16, 7804u16, 7811u16, 7817u16, 7824u16, 7830u16, 7836u16,
+    7843u16, 7849u16, 7856u16, 7862u16, 7868u16, 7874u16, 7880u16, 7887u16, 7893u16, 7898u16, 7905u16, 7911u16, 7915u16, 7921u16, 7929u16, 7935u16,
+    7941u16, 7947u16, 7952u16, 7956u16, 7962u16, 7968u16, 7974u16, 7981u16, 7987u16, 7994u16, 8000u16, 8008u16, 8014u16, 8022u16, 8030u16, 8036u16,
+    8042u16, 8049u16, 8055u16, 8062u16, 8068u16, 8074u16, 8080u16, 8086u16, 8089u16, 8095u16, 8099u16, 8103u16, 8107u16, 8112u16, 8117u16, 8122u16,
+    8127u16, 8131u16, 8135u16, 8141u16, 8145u16, 8151u16, 8156u16, 8161u16, 8165u16, 8170u16, 8175u16, 8181u16, 8187u16, 8194u16, 8198u16, 8204u16,
+    8208u16, 8212u16, 8218u16, 8223u16, 8228u16, 8233u16, 8238u16, 8244u16, 8248u16, 8251u16, 8255u16, 8258u16, 8264u16, 8269u16, 8272u16, 8278u16,
+    8285u16, 8289u16, 8293u16, 8298u16, 8304u16, 8309u16, 8313u16, 8319u16, 8323u16, 8329u16, 8333u16, 8340u16, 8347u16, 8352u16, 8359u16, 8363u16,
+    8366u16, 8371u16, 8375u16, 8380u16, 8387u16, 8392u16, 8398u16, 8404u16, 8411u16, 8419u16, 8427u16, 8432u16, 8437u16, 8443u16, 8449u16, 8454u16,
+    8457u16, 8463u16, 8469u16, 8473u16, 8479u16, 8485u16, 8492u16, 8500u16, 8504u16, 8508u16, 8515u16, 8521u16, 8525u16, 8532u16, 8538u16, 8543u16,
+    8551u16, 8557u16, 8564u16, 8571u16, 8577u16, 8582u16, 8587u16, 8593u16, 8598u16, 8605u16, 8610u16, 8614u16, 8619u16, 8626u16, 8632u16, 8637u16,
+    8642u16, 8646u16, 8652u16, 8657u16, 8661u16, 8666u16, 8670u16, 8675u16, 8683u16, 8688u16, 8694u16, 8699u16, 8706u16, 8709u16, 8716u16, 8720u16,
+    8724u16, 8729u16, 8734u16, 8738u16, 8744u16, 8748u16, 8753u16, 8759u16, 8766u16, 8772u16, 8777u16, 8781u16, 8786u16, 8792u16, 8799u16, 8802u16,
+    8806u16, 8811u16, 8817u16, 8820u16, 8825u16, 8829u16, 8834u16, 8839u16, 8843u16, 8847u16, 8852u16, 8859u16, 8864u16, 8869u16, 8875u16, 8879u16,
+    8885u16, 8889u16, 8893u16, 8898u16, 8903u16, 8908u16, 8913u16, 8918u16, 8924u16, 8929u16, 8934u16, 8938u16, 8943u16, 8947u16, 8951u16, 8957u16,
+    8963u16, 8967u16, 8971u16, 8975u16, 8980u16, 8987u16, 8992u16, 9000u16, 9005u16, 9012u16, 9016u16, 9020u16, 9025u16, 9029u16, 9033u16, 9038u16,
+    9042u16, 9048u16, 9053u16, 9058u16, 9063u16, 9070u16, 9075u16, 9080u16, 9087u16, 9092u16, 9097u16, 9102u16, 9108u16, 9113u16, 9119u16, 9124u16,
+    9128u16, 9134u16, 9139u16, 9144u16, 9151u16, 9156u16, 9161u16, 9165u16, 9170u16, 9176u16, 9182u16, 9185u16, 9191u16, 9198u16, 9206u16, 9212u16,
+    9219u16, 9224u16, 9229u16, 9235u16, 9240u16, 9245u16, 9250u16, 9255u16, 9259u16, 9264u16, 9269u16, 9273u16, 9277u16, 9283u16, 9288u16, 9293u16,
+    9298u16, 9303u16, 9310u16, 9315u16, 9320u16, 9325u16, 9330u16, 9338u16, 9344u16, 9350u16, 9356u16, 9364u16, 9371u16, 9376u16, 9383u16, 9388u16,
+    9395u16, 9401u16, 9407u16, 9414u16, 9418u16, 9424u16, 9430u16, 9435u16, 9442u16, 9446u16, 9452u16, 9455u16, 9460u16, 9466u16, 9471u16, 9477u16,
+    9484u16, 9488u16, 9495u16, 9500u16, 9508u16, 9516u16, 9522u16, 9529u16, 9536u16, 9543u16, 9548u16, 9552u16, 9557u16, 9562u16, 9567u16, 9572u16,
+    9576u16, 9581u16, 9587u16, 9592u16, 9598u16, 9605u16, 9610u16, 9616u16, 9621u16, 9627u16, 9630u16, 9634u16, 9640u16, 9644u16, 9648u16, 9652u16,
+    9658u16, 9662u16, 9667u16, 9673u16, 9677u16, 9682u16, 9686u16, 9690u16, 9693u16, 9699u16, 9705u16, 9709u16, 9713u16, 9717u16, 9721u16, 9726u16,
+    9730u16, 9735u16, 9739u16, 9745u16, 9750u16, 9754u16, 9759u16, 9763u16, 9770u16, 9775u16, 9781u16, 9786u16, 9791u16, 9798u16, 9804u16, 9808u16,
+    9813u16, 9817u16, 9823u16, 9827u16, 9831u16, 9834u16, 9839u16, 9845u16, 9850u16, 9855u16, 9862u16, 9867u16, 9874u16, 9877u16, 9885u16, 9891u16,
+    9896u16, 9902u16, 9910u16, 9914u16, 9920u16, 9927u16, 9931u16, 9936u16, 9939u16, 9944u16, 9950u16, 9955u16, 9962u16, 9970u16, 9974u16, 9979u16,
+    9986u16, 9992u16, 9997u16, 10001u16, 10004u16, 10009u16, 10014u16, 10021u16, 10027u16, 10032u16, 10040u16, 10044u16, 10049u16, 10055u16, 10059u16, 10064u16,
+    10068u16, 10073u16, 10078u16, 10083u16, 10088u16, 10095u16, 10099u16, 10103u16, 10109u16, 10116u16, 10121u16, 10125u16, 10130u16, 10137u16, 10142u16, 10147u16,
+    10150u16, 10154u16, 10161u16, 10167u16, 10171u16, 10177u16, 10183u16, 10187u16, 10193u16, 10199u16, 10205u16, 10210u16, 10214u16, 10219u16, 10222u16, 10226u16,
+    10233u16, 10237u16, 10245u16, 10251u16, 10258u16, 10263u16, 10270u16, 10275u16, 10279u16, 10285u16, 10291u16, 10298u16, 10305u16, 10311u16, 10315u16, 10323u16,
+    10330u16, 10336u16, 10341u16, 10348u16, 10354u16, 10360u16, 10367u16, 10373u16, 10377u16, 10382u16, 10387u16, 10392u16, 10396u16, 10401u16, 10404u16, 10408u16,
+    10414u16, 10421u16, 10426u16, 10433u16, 10439u16, 10445u16, 10450u16, 10455u16, 10461u16, 10466u16, 10469u16, 10475u16, 10480u16, 10487u16, 10491u16, 10496u16,
+    10503u16, 10509u16, 10515u16, 10522u16, 10527u16, 10531u16, 10537u16, 10544u16, 10548u16, 10554u16, 10561u16, 10567u16, 10574u16, 10581u16, 10588u16, 10593u16,
+    10597u16, 10604u16, 10611u16, 10617u16, 10624u16, 10629u16, 10633u16, 10638u16, 10644u16, 10649u16, 10654u16, 10659u16, 10664u16, 10668u16, 10675u16, 10681u16,
+    10685u16, 10691u16, 10695u16, 10700u16, 10704u16, 10708u16, 10712u16, 10718u16, 10722u16, 10729u16, 10733u16, 10740u16, 10744u16, 10748u16, 10753u16, 10758u16,
+    10762u16, 10765u16, 10771u16, 10777u16, 10781u16, 10787u16, 10794u16, 10797u16, 10804u16, 10811u16, 10816u16, 10823u16, 10827u16, 10830u16, 10835u16, 10839u16,
+    10844u16, 10849u16, 10853u16, 10858u16, 10862u16, 10869u16, 10873u16, 10878u16, 10882u16, 10886u16, 10890u16, 10893u16, 10899u16, 10903u16, 10907u16, 10911u16,
+    10917u16, 10923u16, 10927u16, 10933u16, 10937u16, 10941u16, 10948u16, 10952u16, 10957u16, 10963u16, 10967u16, 10971u16, 10975u16, 10979u16, 10984u16, 10989u16,
+    10994u16, 10998u16, 11003u16, 11010u16, 11015u16, 11020u16, 11025u16, 11029u16, 11033u16, 11039u16, 11042u16, 11047u16, 11052u16, 11057u16, 11061u16, 11065u16,
+    11068u16,
+]
+
+/// First word index for each ASCII lowercase letter `a..z` plus sentinel `2048`.
+priv const LETTER_START: [u16; 27] = [
+    0u16, 136u16, 253u16, 439u16, 551u16, 651u16, 757u16, 833u16, 897u16, 952u16, 972u16, 992u16, 1068u16, 1173u16,
+    1214u16, 1269u16, 1401u16, 1409u16, 1517u16, 1767u16, 1888u16, 1923u16, 1969u16, 2038u16, 2038u16, 2044u16, 2048u16,
+]
+
+// ---------------------------------------------------------------------------
+// Prefix Autocomplete Range & Zero-Allocation Cursor
+// ---------------------------------------------------------------------------
+
+/// Contiguous half-open index range `[start, end)` of English BIP-39 words matching a prefix.
+@derive(Copy, Eq, Hash, Show)
+pub struct PrefixRange {
+    /// Inclusive first matching word index (`0..=2048`).
+    pub start: u16,
+    /// Exclusive end matching word index (`start..=2048`).
+    pub end: u16,
+}
+
+/// Number of matching words in this prefix range.
+@inline(always)
+pub fn PrefixRange.len(r: PrefixRange) -> u64 {
+    if r.end <= r.start { 0u64 } else { (r.end - r.start).to_u64() }
+}
+
+/// True iff zero words match the prefix.
+@inline(always)
+pub fn PrefixRange.is_empty(r: PrefixRange) -> bool {
+    r.end <= r.start
+}
+
+/// Return the `offset`-th matching word index within `r`, or `.None` if out of bounds.
+@inline
+pub fn PrefixRange.index_at(r: PrefixRange, offset: u64) -> Option<u16> {
+    if offset >= r.len() { return .None }
+    .Some(r.start + offset.to_u16())
+}
+
+/// Return the `offset`-th matching word string within `r`, or `.None` if out of bounds.
+@inline
+pub fn PrefixRange.word_at(r: PrefixRange, offset: u64) -> Option<str> {
+    let .Some(idx) = r.index_at(offset) else { return .None }
+    word_by_index(idx)
+}
+
+/// Create a zero-allocation cursor iterating over every word in `r`.
+@inline(always)
+pub fn PrefixRange.cursor(r: PrefixRange) -> PrefixCursor {
+    PrefixCursor { cur: r.start, end: r.end }
+}
+
+/// Zero-allocation forward cursor over a [[PrefixRange]].
+@derive(Copy, Eq, Show)
+pub struct PrefixCursor {
+    priv cur: u16,
+    priv end: u16,
+}
+
+/// Remaining matching words in the cursor.
+@inline(always)
+pub fn PrefixCursor.remaining(c: PrefixCursor) -> u64 {
+    if c.end <= c.cur { 0u64 } else { (c.end - c.cur).to_u64() }
+}
+
+/// Advance and return the next matching word index, or `.None` when exhausted.
+@inline
+pub fn PrefixCursor.next_index(mut c: PrefixCursor) -> Option<u16> {
+    if c.cur >= c.end { return .None }
+    let idx: u16 = c.cur
+    c.cur += 1u16
+    .Some(idx)
+}
+
+/// Advance and return the next matching word string, or `.None` when exhausted.
+@inline
+pub fn PrefixCursor.next_word(mut c: PrefixCursor) -> Option<str> {
+    let .Some(idx) = c.next_index() else { return .None }
+    word_by_index(idx)
+}
+
+// ---------------------------------------------------------------------------
+// Internal Byte Comparison Helpers
+// ---------------------------------------------------------------------------
+
+/// Compare `word` against table word `idx` starting at byte offset `start_off`.
+/// Returns `-1i32` if `word < table[idx]`, `0i32` if equal, `1i32` if `word > table[idx]`.
+@inline(always)
+priv fn cmp_word_at(table: [u8], idx: u64, word: [u8], start_off: u64) -> i32 {
+    let off: u64 = WORD_OFFSETS[idx].to_u64()
+    let tlen: u64 = WORD_OFFSETS[idx + 1u64].to_u64() - off
+    let wlen: u64 = word.len()
+    let common: u64 = if wlen < tlen { wlen } else { tlen }
+    let i: u64 = start_off
+    while i < common {
+        let wb: u8 = word[i]
+        let tb: u8 = table[off + i]
+        if wb != tb {
+            return if wb < tb { -1i32 } else { 1i32 }
+        }
+        i += 1u64
+    }
+    if wlen < tlen { -1i32 } else if wlen > tlen { 1i32 } else { 0i32 }
+}
+
+/// Compare `prefix` against the leading `min(prefix.len(), table[idx].len())` bytes of `table[idx]`.
+/// Returns `0i32` iff `table[idx]` starts with `prefix`.
+@inline(always)
+priv fn cmp_prefix_at(table: [u8], idx: u64, prefix: [u8]) -> i32 {
+    let off: u64 = WORD_OFFSETS[idx].to_u64()
+    let tlen: u64 = WORD_OFFSETS[idx + 1u64].to_u64() - off
+    let plen: u64 = prefix.len()
+    let common: u64 = if plen < tlen { plen } else { tlen }
+    let i: u64 = 0u64
+    while i < common {
+        let pb: u8 = prefix[i]
+        let tb: u8 = table[off + i]
+        if pb != tb {
+            return if pb < tb { -1i32 } else { 1i32 }
+        }
+        i += 1u64
+    }
+    if tlen < plen { 1i32 } else { 0i32 }
+}
+
+/// Byte offset of word `idx` within [[WORD_DATA]] (internal helper; requires `idx < 2048`).
+@inline(always)
+priv fn word_offset_unchecked(idx: u16) -> u64 {
+    WORD_OFFSETS[idx.to_u64()].to_u64()
+}
+
+/// Byte length of word `idx` (internal helper; requires `idx < 2048`).
+@inline(always)
+priv fn word_len_unchecked(idx: u16) -> u64 {
+    let i: u64 = idx.to_u64()
+    WORD_OFFSETS[i + 1u64].to_u64() - WORD_OFFSETS[i].to_u64()
+}
+
+// ---------------------------------------------------------------------------
+// Public Wordlist Lookups & Autocomplete API
+// ---------------------------------------------------------------------------
+
+/// Return the official BIP-39 English word for 11-bit index `idx` (`0..2048`), or `.None`.
+///
+/// Every English BIP-39 word is `3..=8` ASCII bytes, which fits inline in Blood's 23-byte
+/// SSO `str` representation with **zero heap allocations**.
+@inline
+pub fn word_by_index(idx: u16) -> Option<str> {
+    if idx.to_u64() >= WORDLIST_LEN { return .None }
+    let i: u64 = idx.to_u64()
+    let start: u64 = WORD_OFFSETS[i].to_u64()
+    let end: u64 = WORD_OFFSETS[i + 1u64].to_u64()
+    .Some(WORD_DATA[start..end].clone())
+}
+
+/// Return the ASCII byte length of word `idx` (`3..=8`), or `0u64` if `idx >= 2048`.
+@inline(always)
+pub fn word_len_by_index(idx: u16) -> u64 {
+    if idx.to_u64() >= WORDLIST_LEN { return 0u64 }
+    word_len_unchecked(idx)
+}
+
+/// Copy the ASCII bytes of word `idx` into `dst[pos..pos + len]` with zero heap allocations.
+/// Returns the number of bytes written (`3..=8`).
+@inline
+pub fn write_word_by_index(idx: u16, mut dst: [u8], pos: u64) -> u64 fails { Bip39Error } {
+    if idx.to_u64() >= WORDLIST_LEN {
+        fail .InvalidWordIndex { index: idx }
+    }
+    let i: u64 = idx.to_u64()
+    let off: u64 = WORD_OFFSETS[i].to_u64()
+    let end: u64 = WORD_OFFSETS[i + 1u64].to_u64()
+    let wlen: u64 = end - off
+    if pos > dst.len() || dst.len() - pos < wlen {
+        fail .BufferTooSmall { needed: pos + wlen, available: dst.len() }
+    }
+    let table: [u8] = WORD_DATA
+    let k: u64 = 0u64
+    while k < wlen {
+        dst[pos + k] = table[off + k]
+        k += 1u64
+    }
+    wlen
+}
+
+/// Look up the 11-bit BIP-39 English index (`0..2048`) of `word` via first-letter-indexed
+/// binary search with zero heap allocations.
+///
+/// Rejects words shorter than 3 bytes, longer than 8 bytes, or not starting with ASCII
+/// lowercase `a..z` in O(1), then binary-searches the first-letter bucket (`<= 8` steps).
+@inline
+pub fn index_of_word(word: [u8]) -> Option<u16> {
+    let wlen: u64 = word.len()
+    if wlen < MIN_WORD_LEN || wlen > MAX_WORD_LEN {
+        return .None
+    }
+    let b0: u8 = word[0u64]
+    if b0 < 97u8 || b0 > 122u8 {
+        return .None
+    }
+    let bucket: u64 = (b0 - 97u8).to_u64()
+    let lo: u64 = LETTER_START[bucket].to_u64()
+    let hi: u64 = LETTER_START[bucket + 1u64].to_u64()
+    let table: [u8] = WORD_DATA
+    while lo < hi {
+        let mid: u64 = lo + ((hi - lo) >> 1u64)
+        let ord: i32 = cmp_word_at(table, mid, word, 1u64)
+        if ord == 0i32 {
+            return .Some(mid.to_u16())
+        } else if ord < 0i32 {
+            hi = mid
+        } else {
+            lo = mid + 1u64
+        }
+    }
+    .None
+}
+
+/// Look up the 11-bit BIP-39 English index of a `str` word with zero heap allocations.
+@inline(always)
+pub fn index_of_word_str(word: str) -> Option<u16> {
+    let raw: [u8] = word
+    index_of_word(raw)
+}
+
+/// Find the contiguous index range `[start, end)` of all English BIP-39 words starting with
+/// `prefix` in O(log 2048) time and zero heap allocations.
+pub fn prefix_range(prefix: [u8]) -> PrefixRange {
+    let plen: u64 = prefix.len()
+    if plen == 0u64 {
+        return PrefixRange { start: 0u16, end: 2048u16 }
+    }
+    if plen > MAX_WORD_LEN {
+        return PrefixRange { start: 0u16, end: 0u16 }
+    }
+    let b0: u8 = prefix[0u64]
+    if b0 < 97u8 || b0 > 122u8 {
+        return PrefixRange { start: 0u16, end: 0u16 }
+    }
+    let bucket: u64 = (b0 - 97u8).to_u64()
+    let b_lo: u64 = LETTER_START[bucket].to_u64()
+    let b_hi: u64 = LETTER_START[bucket + 1u64].to_u64()
+    if plen == 1u64 {
+        return PrefixRange { start: b_lo.to_u16(), end: b_hi.to_u16() }
+    }
+    let table: [u8] = WORD_DATA
+
+    // Lower bound: first index in [b_lo, b_hi) with word >= prefix
+    let lo: u64 = b_lo
+    let hi: u64 = b_hi
+    while lo < hi {
+        let mid: u64 = lo + ((hi - lo) >> 1u64)
+        let c: i32 = cmp_prefix_at(table, mid, prefix)
+        if c > 0i32 {
+            lo = mid + 1u64
+        } else {
+            hi = mid
+        }
+    }
+    let start: u64 = lo
+    if start >= b_hi || cmp_prefix_at(table, start, prefix) != 0i32 {
+        return PrefixRange { start: 0u16, end: 0u16 }
+    }
+
+    // Upper bound: first index in [start, b_hi) whose prefix is > prefix
+    let ulo: u64 = start
+    let uhi: u64 = b_hi
+    while ulo < uhi {
+        let mid: u64 = ulo + ((uhi - ulo) >> 1u64)
+        let c: i32 = cmp_prefix_at(table, mid, prefix)
+        if c == 0i32 {
+            ulo = mid + 1u64
+        } else {
+            uhi = mid
+        }
+    }
+    PrefixRange { start: start.to_u16(), end: ulo.to_u16() }
+}
+
+/// Count how many English BIP-39 words begin with `prefix` (O(log 2048), zero allocations).
+@inline
+pub fn words_by_prefix_count(prefix: [u8]) -> u64 {
+    prefix_range(prefix).len()
+}
+
+/// Count how many English BIP-39 words begin with `prefix` (`str` convenience wrapper).
+@inline(always)
+pub fn words_by_prefix_count_str(prefix: str) -> u64 {
+    let raw: [u8] = prefix
+    words_by_prefix_count(raw)
+}
+
+/// Write up to `out.len()` matching word indices for `prefix` into `out` with zero heap
+/// allocations. Returns the number of indices written.
+pub fn words_by_prefix_indices_into(prefix: [u8], mut out: [u16]) -> u64 {
+    let range: PrefixRange = prefix_range(prefix)
+    let count: u64 = range.len()
+    let take: u64 = if count < out.len() { count } else { out.len() }
+    let i: u64 = 0u64
+    while i < take {
+        out[i] = range.start + i.to_u16()
+        i += 1u64
+    }
+    take
+}
+
+/// Collect all English BIP-39 words beginning with `prefix` in wordlist order.
+pub fn words_by_prefix(prefix: [u8]) -> Vec<str> {
+    let range: PrefixRange = prefix_range(prefix)
+    let count: u64 = range.len()
+    let out: Vec<str> = Vec.with_capacity(count)
+    let i: u64 = 0u64
+    while i < count {
+        let .Some(w) = word_by_index(range.start + i.to_u16()) else { break }
+        out.push(move w)
+        i += 1u64
+    }
+    out
+}
+
+/// Collect all English BIP-39 words beginning with `prefix` (`str` convenience wrapper).
+@inline(always)
+pub fn words_by_prefix_str(prefix: str) -> Vec<str> {
+    let raw: [u8] = prefix
+    words_by_prefix(raw)
+}
+
+/// Compute the SHA-256 digest of the official newline-terminated English wordlist
+/// (`word + "\n"` for `0..2048`) with zero heap allocations.
+pub fn wordlist_sha256() -> [u8; 32] {
+    let h: std.crypto.Sha256 = std.crypto.Sha256.new()
+    let table: [u8] = WORD_DATA
+    let nl: [u8; 1] = [10u8]
+    let i: u64 = 0u64
+    while i < WORDLIST_LEN {
+        let off: u64 = WORD_OFFSETS[i].to_u64()
+        let end: u64 = WORD_OFFSETS[i + 1u64].to_u64()
+        h.update(table[off..end])
+        h.update(nl)
+        i += 1u64
+    }
+    h.finish()
+}
