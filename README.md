@@ -1,8 +1,18 @@
 # `bip39_mnemonic` — Pure Blood Zero-Alloc Bitcoin BIP-0039 Mnemonic & Seed Library
 
-<!-- blood-libs:install:start -->
-> **Install (Blood `v0.0.26`):** `blood pkg add github:Blood-Libs/bip39-mnemonic@v0.1.0 --name bip39_mnemonic` · Pure Blood (`caps: []`, `0 unsafe`, native + freestanding `wasm32-unknown-unknown`).
-<!-- blood-libs:install:end -->
+<!-- blood-libs:header:start -->
+<p align="left"><a href="https://github.com/Blood-Libs/bip39-mnemonic/actions/workflows/ci.yml"><img src="https://github.com/Blood-Libs/bip39-mnemonic/actions/workflows/ci.yml/badge.svg" alt="CI"></a> <img src="https://raw.githubusercontent.com/Blood-Libs/.github/main/assets/badges/blood-v0026.svg" alt="Blood v0.0.26"> <img src="https://raw.githubusercontent.com/Blood-Libs/.github/main/assets/badges/caps-empty.svg" alt="caps: []"> <img src="https://raw.githubusercontent.com/Blood-Libs/.github/main/assets/badges/unsafe-zero.svg" alt="0 unsafe"> <img src="https://raw.githubusercontent.com/Blood-Libs/.github/main/assets/badges/wasm-freestanding.svg" alt="wasm32 0 imports"> <img src="https://raw.githubusercontent.com/Blood-Libs/.github/main/assets/badges/license-apache2.svg" alt="Apache-2.0"></p>
+
+> **Install (`Blood v0.0.26`):** `blood pkg add github:Blood-Libs/bip39-mnemonic@v0.1.0 --name bip39_mnemonic`
+> **Docs & Benchmarks:** [blood-libs.github.io/bip39-mnemonic/](https://blood-libs.github.io/bip39-mnemonic/) · **Catalog:** [Blood-Libs Catalog](https://github.com/Blood-Libs/.github/blob/main/CATALOG.md) · **All 340 benchmarks:** [Blood-Libs/benchmarks](https://github.com/Blood-Libs/benchmarks) · **Category:** Security & Crypto
+
+| Target | Blood `v0.0.26` | Rust `1.101` | Delta |
+|---|---:|---:|---|
+| Native x86_64 | 5.492 ms | 9.120 ms | **Blood 1.66× faster** |
+| WASM32 `Oz` gz | 20.0 KiB | 30.1 KiB | -34% |
+| Native ELF / RSS | 200.0 KiB / 1600 KiB | 432.8 KiB / 2164 KiB | -54% ELF |
+| LLVM Tests | 57/57 passed (1.09s) | N/A | `0 failed` |
+<!-- blood-libs:header:end -->
 
 Clean-room, zero-allocation **Bitcoin BIP-0039** mnemonic code and PBKDF2-HMAC-SHA512 seed
 derivation library in pure **Blood `v0.0.26`**, interoperable byte-for-byte with
