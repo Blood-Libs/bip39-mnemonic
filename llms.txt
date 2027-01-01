@@ -1,0 +1,25 @@
+# bip39-mnemonic (Blood-Libs)
+
+> Pure-Blood (caps: [], 0 unsafe, freestanding wasm32) zero-dep BIP-39 2048-word mnemonic & PBKDF2-HMAC-SHA512 codec: 50B Copy Mnemonic with redacted Show, SIMD u64x2 SHA-512, 24/24 Trezor vectors, @budget(max_heap_allocs: 0) & 100% bip39 3.0.0 parity
+
+- Version: v0.1.0
+- Package name: bip39_mnemonic
+- Install: `blood pkg add github:Blood-Libs/bip39-mnemonic@v0.1.0 --name bip39_mnemonic`
+- License: Apache-2.0
+- Purity: caps: [], 0 unsafe, freestanding wasm32-unknown-unknown
+- Category: Cryptography & Auth
+- Repository: https://github.com/Blood-Libs/bip39-mnemonic
+- Docs: https://blood-libs.github.io/bip39-mnemonic/
+- Benchmarks: https://blood-libs.github.io/benchmarks/
+
+## Benchmark Summary (vs Rust 1.101, Ryzen 9 9950X3D)
+- Native x86_64: Blood 5.492 ms vs Rust 9.120 ms (1.66x Rust/Blood)
+- WASM32: Blood 5.817 ms vs Rust 15.58 ms
+- Native ELF: Blood 200.0 KiB vs Rust 432.8 KiB (-54%)
+- Peak RSS: Blood 1600 KiB vs Rust 2164 KiB (-26%)
+
+## Modules (4 source files, 2828 LOC, 28 pub fn)
+- `error.blood` (152 LOC, 0 pub fn, 13 pub types)
+- `mnemonic.blood` (431 LOC, 11 pub fn, 1 pub types)
+- `seed.blood` (568 LOC, 5 pub fn, 0 pub types)
+- `wordlist.blood` (487 LOC, 12 pub fn, 2 pub types)
